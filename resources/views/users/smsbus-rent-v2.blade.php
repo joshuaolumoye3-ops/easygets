@@ -58,15 +58,22 @@
 
                 <div id="countryList" class="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
                     @foreach($areas as $area)
-                        <button type="button" class="country-option flex w-full items-center gap-3 px-3 py-3.5 text-left transition hover:bg-emerald-50/70" data-code="{{ strtoupper($area['area_code']) }}" data-name="{{ e($area['area_title']) }}" data-price="{{ $area['monthly_price'] }}" data-min="{{ max(1, (int) ($area['min_month'] ?? 1)) }}" data-total="{{ (int) $area['total'] }}">
-                            <img src="https://flagcdn.com/w80/{{ strtolower($area['area_code']) }}.png" alt="{{ e($area['area_title']) }}" class="h-12 w-12 flex-none rounded-full border-2 border-white object-cover shadow-sm" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-                            <span class="hidden h-12 w-12 flex-none items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-800">{{ strtoupper(substr($area['area_code'],0,2)) }}</span>
+                        @php
+                            $areaCode = strtoupper((string) ($area['area_code'] ?? ''));
+                            $areaName = (string) ($area['area_title'] ?? $areaCode);
+                            $monthlyPrice = (float) ($area['monthly_price'] ?? 0);
+                            $minimumMonths = max(1, (int) ($area['min_month'] ?? 1));
+                            $availableTotal = (int) ($area['total'] ?? 0);
+                        @endphp
+                        <button type="button" class="country-option flex w-full items-center gap-3 px-3 py-3.5 text-left transition hover:bg-emerald-50/70" data-code="{{ $areaCode }}" data-name="{{ e($areaName) }}" data-price="{{ $monthlyPrice }}" data-min="{{ $minimumMonths }}" data-total="{{ $availableTotal }}">
+                            <img src="https://flagcdn.com/w80/{{ strtolower($areaCode) }}.png" alt="{{ e($areaName) }}" class="h-12 w-12 flex-none rounded-full border-2 border-white object-cover shadow-sm" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                            <span class="hidden h-12 w-12 flex-none items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-800">{{ substr($areaCode,0,2) }}</span>
                             <span class="min-w-0 flex-1">
-                                <span class="block truncate font-bold text-slate-900">{{ $area['area_title'] }}</span>
-                                <span class="mt-1 block text-xs text-slate-500">{{ number_format((int) $area['total']) }} available · {{ max(1, (int) ($area['min_month'] ?? 1)) }} month minimum</span>
+                                <span class="block truncate font-bold text-slate-900">{{ $areaName }}</span>
+                                <span class="mt-1 block text-xs text-slate-500">{{ number_format($availableTotal) }} available · {{ $minimumMonths }} month minimum</span>
                             </span>
                             <span class="flex-none text-right">
-                                <span class="block font-bold text-emerald-800">₦{{ number_format((float) $area['monthly_price'], 2) }}</span>
+                                <span class="block font-bold text-emerald-800">₦{{ number_format($monthlyPrice, 2) }}</span>
                                 <span class="text-[11px] text-slate-400">/ month</span>
                             </span>
                             <svg class="h-5 w-5 flex-none text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m9 18 6-6-6-6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>

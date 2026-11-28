@@ -32,6 +32,13 @@ class SmsBusRentController extends Controller
             $areas = collect();
         }
 
+        $exchangeRate = $this->exchangeRate();
+        $areas = $areas->map(function (array $area) use ($exchangeRate) {
+            $unitPrice = (float) ($area['unit_price'] ?? 0);
+            $area['monthly_price'] = round(($unitPrice / 100) * $exchangeRate, 2);
+            return $area;
+        })->filter(fn (array $area) => (float) ($area['monthly_price'] ?? 0) > 0)->values();
+
         $walletBalance = (float) ($request->user()->wallet?->balance ?? 0);
         return view('users.smsbus-rent-v2', compact('areas', 'walletBalance'));
     }
