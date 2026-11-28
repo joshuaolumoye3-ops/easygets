@@ -32,32 +32,8 @@ class SmsBusRentController extends Controller
             $areas = collect();
         }
 
-        $projects = collect();
-        $token = config('services.smsbus.token');
-        if ($token) {
-            try {
-                $response = Http::acceptJson()->connectTimeout(5)->timeout(12)
-                    ->get('https://sms-bus.com/api/control/list/projects', ['token' => $token]);
-                if ($response->successful() && (int) $response->json('code') === 200) {
-                    $projects = collect($response->json('data', []))->filter(fn ($project) => is_array($project))
-                        ->map(fn ($project) => [
-                            'id' => (string) ($project['id'] ?? ''),
-                            'name' => (string) ($project['title'] ?? $project['name'] ?? ''),
-                        ])->filter(fn ($project) => $project['id'] !== '' && $project['name'] !== '')->values();
-                }
-            } catch (Throwable $e) {
-                Log::warning('SMS-Bus purpose catalog lookup failed', ['type' => class_basename($e)]);
-            }
-        }
-
-        $rate = $this->exchangeRate();
-        $areas = $areas->map(function ($area) use ($rate) {
-            $area['monthly_price'] = round(((float) $area['unit_price'] / 100) * $rate, 2);
-            return $area;
-        });
-
         $walletBalance = (float) ($request->user()->wallet?->balance ?? 0);
-        return view('users.smsbus-rent', compact('areas', 'projects', 'rate', 'walletBalance'));
+        return view('users.smsbus-rent-v2', compact('areas', 'walletBalance'));
     }
 
     public function store(Request $request, SmsBusRentService $smsBus)
@@ -65,7 +41,6 @@ class SmsBusRentController extends Controller
         $data = $request->validate([
             'area_code' => ['required', 'string', 'max:8', 'regex:/^[A-Z0-9_-]+$/i'],
             'months' => ['required', 'integer', 'between:1,120'],
-            'purpose' => ['nullable', 'string', 'max:100'],
             'client_request_id' => ['required', 'uuid'],
             'pin' => ['required', 'digits:4'],
         ]);
@@ -125,7 +100,7 @@ class SmsBusRentController extends Controller
                     'client_request_id' => $data['client_request_id'],
                     'area_code' => strtoupper($area['area_code']),
                     'area_name' => (string) ($area['area_title'] ?? $area['area_code']),
-                    'purpose' => $data['purpose'] ?? null,
+                    'purpose' => 'General use',
                     'months' => $data['months'],
                     'unit_price' => $unitPrice,
                     'amount' => $amount,
