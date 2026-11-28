@@ -35,6 +35,7 @@ use App\Http\Controllers\Payments\DedicatedAccountController;
 use App\Http\Controllers\Payments\FlutterwaveEventController;
 
 use App\Http\Controllers\MarketingController;
+use App\Http\Controllers\SmsBusRentController;
 
 Route::get('/', [MarketingController::class, 'home'])->name('marketing.home');
 Route::get('/services', [MarketingController::class, 'services'])->name('marketing.services');
@@ -176,6 +177,17 @@ Route::middleware('auth')->group(function () {
     Route::post('/history/get-sms', [HistoryController::class, 'getSmsCode'])->middleware('check.user.not.blocked')->name('history.get-sms');
     Route::post('/history/cancel-activation', [HistoryController::class, 'cancelActivation'])->middleware('check.user.not.blocked')->name('history.cancel-activation');
     Route::post('/history/get-social-status', [HistoryController::class, 'getSocialStatus'])->middleware('check.user.not.blocked')->name('history.get-social-status');
+
+    Route::get('/rent-number', [SmsBusRentController::class, 'index'])
+        ->middleware('check.user.not.blocked')->name('smsbus-rent.index');
+    Route::post('/rent-number', [SmsBusRentController::class, 'store'])
+        ->middleware(['check.user.not.blocked', 'throttle:10,1'])->name('smsbus-rent.store');
+    Route::get('/rent-number/{rental}/messages', [SmsBusRentController::class, 'messages'])
+        ->middleware(['check.user.not.blocked', 'throttle:30,1'])->name('smsbus-rent.messages');
+    Route::post('/rent-number/{rental}/renew', [SmsBusRentController::class, 'renew'])
+        ->middleware(['check.user.not.blocked', 'throttle:5,1'])->name('smsbus-rent.renew');
+    Route::put('/rent-number/{rental}/remark', [SmsBusRentController::class, 'remark'])
+        ->middleware(['check.user.not.blocked', 'throttle:10,1'])->name('smsbus-rent.remark');
 
         // Expire activation if countdown hits zero and SMS not delivered
         Route::post('/history/expire-activation', [HistoryController::class, 'expireActivation'])->middleware('check.user.not.blocked')->name('history.expire-activation');

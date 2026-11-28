@@ -1,0 +1,341 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Helpers\PinHelper;
+use App\Models\SmsBusRental;
+use App\Services\SmsBusRentService;
+use App\Services\SmsBusRentRejectedException;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
+
+class SmsBusRentController extends Controller
+{
+    public function index(Request $request, SmsBusRentService $smsBus)
+    {
+        try {
+            $areas = collect($smsBus->areas())->filter(fn ($area) => is_array($area)
+                && !empty($area['area_code'])
+                && (int) ($area['total'] ?? 0) > 0
+                && (float) ($area['unit_price'] ?? 0) > 0)
+                ->values();
+        } catch (Throwable $e) {
+            Log::warning('SMS-Bus rental area lookup failed', ['type' => class_basename($e)]);
+            $areas = collect();
+        }
+
+        $projects = collect();
+        $token = config('services.smsbus.token');
+        if ($token) {
+            try {
+                $response = Http::acceptJson()->connectTimeout(5)->timeout(12)
+                    ->get('https://sms-bus.com/api/control/list/projects', ['token' => $token]);
+                if ($response->successful() && (int) $response->json('code') === 200) {
+                    $projects = collect($response->json('data', []))->filter(fn ($project) => is_array($project))
+                        ->map(fn ($project) => [
+                            'id' => (string) ($project['id'] ?? ''),
+                            'name' => (string) ($project['title'] ?? $project['name'] ?? ''),
+                        ])->filter(fn ($project) => $project['id'] !== '' && $project['name'] !== '')->values();
+                }
+            } catch (Throwable $e) {
+                Log::warning('SMS-Bus purpose catalog lookup failed', ['type' => class_basename($e)]);
+            }
+        }
+
+        $rate = $this->exchangeRate();
+        $areas = $areas->map(function ($area) use ($rate) {
+            $area['monthly_price'] = round(((float) $area['unit_price'] / 100) * $rate, 2);
+            return $area;
+        });
+
+        $walletBalance = (float) ($request->user()->wallet?->balance ?? 0);
+        return view('users.smsbus-rent', compact('areas', 'projects', 'rate', 'walletBalance'));
+    }
+
+    public function store(Request $request, SmsBusRentService $smsBus)
+    {
+        $data = $request->validate([
+            'area_code' => ['required', 'string', 'max:8', 'regex:/^[A-Z0-9_-]+$/i'],
+            'months' => ['required', 'integer', 'between:1,120'],
+            'purpose' => ['nullable', 'string', 'max:100'],
+            'client_request_id' => ['required', 'uuid'],
+            'pin' => ['required', 'digits:4'],
+        ]);
+
+        $user = $request->user();
+        PinHelper::verifyPin($data['pin'], $user);
+
+        $area = collect($smsBus->areas())->first(fn ($item) =>
+            strtoupper((string) ($item['area_code'] ?? '')) === strtoupper($data['area_code'])
+            && (int) ($item['total'] ?? 0) > 0
+        );
+        if (!$area) {
+            return response()->json(['success' => false, 'message' => 'This area is no longer available. Refresh and choose another.'], 422);
+        }
+
+        $minimumMonths = max(1, (int) ($area['min_month'] ?? 1));
+        if ($data['months'] < $minimumMonths) {
+            return response()->json(['success' => false, 'message' => "This area requires at least {$minimumMonths} month(s)."], 422);
+        }
+
+        $unitPrice = (float) $area['unit_price'] / 100;
+        $amount = round($unitPrice * $this->exchangeRate() * $data['months'], 2);
+        if ($amount <= 0) {
+            return response()->json(['success' => false, 'message' => 'Could not calculate the rental price.'], 422);
+        }
+
+        try {
+            $rental = DB::transaction(function () use ($user, $data, $area, $unitPrice, $amount) {
+                $existing = SmsBusRental::where('user_id', $user->id)
+                    ->where('client_request_id', $data['client_request_id'])->first();
+                if ($existing) return $existing;
+
+                $wallet = DB::table('wallets')->where('user_id', $user->id)->lockForUpdate()->first();
+                if (!$wallet || (float) $wallet->balance < $amount) {
+                    throw new RuntimeException('Insufficient wallet balance.');
+                }
+
+                DB::table('wallets')->where('id', $wallet->id)->decrement('balance', $amount);
+                $balanceAfter = round((float) $wallet->balance - $amount, 2);
+                $transactionId = DB::table('transactions')->insertGetId([
+                    'reference' => 'RNT_' . strtoupper(Str::random(12)),
+                    'user_id' => $user->id,
+                    'type' => 'debit',
+                    'channel' => 'SMS-Bus Rent',
+                    'provider' => 'SMS-Bus',
+                    'amount' => $amount,
+                    'status' => 'processing',
+                    'balance_after' => $balanceAfter,
+                    'description' => 'SMS-Bus number rental (' . $data['months'] . ' month(s))',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                return SmsBusRental::create([
+                    'user_id' => $user->id,
+                    'transaction_id' => $transactionId,
+                    'client_request_id' => $data['client_request_id'],
+                    'area_code' => strtoupper($area['area_code']),
+                    'area_name' => (string) ($area['area_title'] ?? $area['area_code']),
+                    'purpose' => $data['purpose'] ?? null,
+                    'months' => $data['months'],
+                    'unit_price' => $unitPrice,
+                    'amount' => $amount,
+                    'status' => 'processing',
+                ]);
+            });
+        } catch (RuntimeException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (QueryException $e) {
+            $existing = SmsBusRental::where('user_id', $user->id)
+                ->where('client_request_id', $data['client_request_id'])->first();
+            if ($existing) return $this->rentalResponse($existing);
+            throw $e;
+        }
+
+        if ($rental->status !== 'processing' || $rental->provider_order_id) {
+            return $this->rentalResponse($rental);
+        }
+
+        try {
+            $provider = $smsBus->rent($rental->area_code, $rental->months);
+            if (empty($provider['order_id']) || empty($provider['mobile_number']) || empty($provider['expire_at'])) {
+                throw new RuntimeException('SMS-Bus returned incomplete rental details.');
+            }
+
+            DB::transaction(function () use ($rental, $provider) {
+                $rental->update([
+                    'provider_order_id' => (string) $provider['order_id'],
+                    'mobile_number' => (string) $provider['mobile_number'],
+                    'dialing_code' => isset($provider['dialing_code']) ? (string) $provider['dialing_code'] : null,
+                    'expires_at' => Carbon::parse($provider['expire_at'])->utc()->toDateTimeString(),
+                    'keep_at' => !empty($provider['keep_at']) ? Carbon::parse($provider['keep_at'])->utc()->toDateTimeString() : null,
+                    'status' => 'active',
+                ]);
+                DB::table('transactions')->where('id', $rental->transaction_id)->update([
+                    'request_id' => (string) $provider['order_id'],
+                    'phone' => (string) $provider['mobile_number'],
+                    'status' => 'success',
+                    'updated_at' => now(),
+                ]);
+            });
+        } catch (Throwable $e) {
+            Log::error('SMS-Bus rental purchase failed', [
+                'rental_id' => $rental->id,
+                'user_id' => $user->id,
+                'type' => class_basename($e),
+            ]);
+            if ($e instanceof SmsBusRentRejectedException) {
+                $this->refundFailedPurchase($rental);
+                return response()->json(['success' => false, 'message' => 'SMS-Bus could not issue this number. Your wallet has been refunded.'], 502);
+            }
+
+            $rental->update(['status' => 'needs_attention']);
+            return response()->json([
+                'success' => false,
+                'status' => 'needs_attention',
+                'message' => 'The provider response was inconclusive. Your payment is being held safely; please contact support before retrying.',
+                'redirect' => route('history', ['tab' => 'rentals']),
+            ], 202);
+        }
+
+        return $this->rentalResponse($rental->fresh());
+    }
+
+    public function messages(Request $request, SmsBusRental $rental, SmsBusRentService $smsBus)
+    {
+        abort_unless($rental->user_id === $request->user()->id, 404);
+        $data = $request->validate(['page' => ['nullable', 'integer', 'min:1', 'max:100000']]);
+        if (!$rental->mobile_number) return response()->json(['success' => false, 'message' => 'Rental is still processing.'], 409);
+
+        try {
+            $messages = $smsBus->messages($rental->area_code, $rental->mobile_number, $data['page'] ?? 1, 20);
+            return response()->json(['success' => true, 'data' => $messages]);
+        } catch (Throwable $e) {
+            Log::warning('SMS-Bus rental inbox lookup failed', ['rental_id' => $rental->id, 'type' => class_basename($e)]);
+            return response()->json(['success' => false, 'message' => 'Unable to load messages right now.'], 502);
+        }
+    }
+
+    public function remark(Request $request, SmsBusRental $rental, SmsBusRentService $smsBus)
+    {
+        abort_unless($rental->user_id === $request->user()->id, 404);
+        $data = $request->validate(['remark' => ['nullable', 'string', 'max:200']]);
+
+        try {
+            $smsBus->setRemark($rental->area_code, $rental->mobile_number, $data['remark'] ?? '');
+            $rental->update(['remark' => $data['remark'] ?? null]);
+            return response()->json(['success' => true]);
+        } catch (Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'Unable to update the number note.'], 502);
+        }
+    }
+
+    public function renew(Request $request, SmsBusRental $rental, SmsBusRentService $smsBus)
+    {
+        abort_unless($rental->user_id === $request->user()->id, 404);
+        $data = $request->validate(['months' => ['required', 'integer', 'between:1,120'], 'pin' => ['required', 'digits:4']]);
+        PinHelper::verifyPin($data['pin'], $request->user());
+
+        if (!$rental->mobile_number || !$rental->keep_at || now()->greaterThan($rental->keep_at) || $rental->status !== 'active') {
+            return response()->json(['success' => false, 'message' => 'This number can no longer be renewed.'], 422);
+        }
+
+        $amount = round((float) $rental->unit_price * $this->exchangeRate() * $data['months'], 2);
+        $transactionId = null;
+        try {
+            DB::transaction(function () use ($request, $rental, $amount, $data, &$transactionId) {
+                $lockedRental = SmsBusRental::where('id', $rental->id)->lockForUpdate()->firstOrFail();
+                if ($lockedRental->status !== 'active' || !$lockedRental->keep_at || now()->greaterThan($lockedRental->keep_at)) {
+                    throw new RuntimeException('This rental is already being renewed or can no longer be renewed.');
+                }
+
+                $wallet = DB::table('wallets')->where('user_id', $request->user()->id)->lockForUpdate()->first();
+                if (!$wallet || (float) $wallet->balance < $amount) throw new RuntimeException('Insufficient wallet balance.');
+                DB::table('wallets')->where('id', $wallet->id)->decrement('balance', $amount);
+                $lockedRental->update(['status' => 'renewing']);
+                $transactionId = DB::table('transactions')->insertGetId([
+                    'reference' => 'REN_' . strtoupper(Str::random(12)),
+                    'user_id' => $request->user()->id,
+                    'type' => 'debit',
+                    'channel' => 'SMS-Bus Rent Renewal',
+                    'provider' => 'SMS-Bus',
+                    'amount' => $amount,
+                    'status' => 'processing',
+                    'balance_after' => round((float) $wallet->balance - $amount, 2),
+                    'description' => 'SMS-Bus rental renewal (' . $data['months'] . ' month(s))',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            });
+
+            $provider = $smsBus->renew($rental->area_code, $rental->mobile_number, $data['months']);
+            if (empty($provider['expire_at'])) throw new RuntimeException('SMS-Bus returned incomplete renewal details.');
+            DB::transaction(function () use ($rental, $provider, $transactionId, $amount, $data) {
+                $rental->update([
+                    'provider_order_id' => (string) ($provider['order_id'] ?? $rental->provider_order_id),
+                    'expires_at' => Carbon::parse($provider['expire_at'])->utc()->toDateTimeString(),
+                    'keep_at' => !empty($provider['keep_at']) ? Carbon::parse($provider['keep_at'])->utc()->toDateTimeString() : null,
+                    'months' => $rental->months + $data['months'],
+                    'amount' => (float) $rental->amount + $amount,
+                    'status' => 'active',
+                ]);
+                DB::table('transactions')->where('id', $transactionId)->update(['status' => 'success', 'updated_at' => now()]);
+            });
+            return response()->json(['success' => true, 'expires_at' => $rental->fresh()->expires_at?->toIso8601String()]);
+        } catch (Throwable $e) {
+            if ($transactionId && $e instanceof SmsBusRentRejectedException) {
+                $this->refundTransaction($transactionId, $request->user()->id, $amount, 'Rejected SMS-Bus rental renewal');
+                $rental->update(['status' => 'active']);
+            } elseif ($transactionId) {
+                $rental->update(['status' => 'needs_attention']);
+                Log::warning('SMS-Bus renewal response requires reconciliation', ['rental_id' => $rental->id, 'transaction_id' => $transactionId]);
+                return response()->json(['success' => false, 'message' => 'The provider response was inconclusive. Your payment is held safely; contact support before retrying.'], 202);
+            }
+            Log::warning('SMS-Bus rental renewal failed', ['rental_id' => $rental->id, 'type' => class_basename($e)]);
+            return response()->json(['success' => false, 'message' => $transactionId ? 'SMS-Bus rejected the renewal and your wallet was refunded.' : ($e instanceof RuntimeException ? $e->getMessage() : 'Renewal failed.')], $transactionId ? 502 : 422);
+        }
+    }
+
+    private function refundFailedPurchase(SmsBusRental $rental): void
+    {
+        $this->refundTransaction($rental->transaction_id, $rental->user_id, (float) $rental->amount, 'Failed SMS-Bus number rental');
+        $rental->update(['status' => 'failed']);
+    }
+
+    private function refundTransaction(int $transactionId, int $userId, float $amount, string $description): void
+    {
+        DB::transaction(function () use ($transactionId, $userId, $amount, $description) {
+            $transaction = DB::table('transactions')->where('id', $transactionId)->lockForUpdate()->first();
+            if (!$transaction || $transaction->status !== 'processing') return;
+            $wallet = DB::table('wallets')->where('user_id', $userId)->lockForUpdate()->first();
+            if (!$wallet) throw new RuntimeException('Wallet not found for refund.');
+            DB::table('wallets')->where('id', $wallet->id)->increment('balance', $amount);
+            DB::table('transactions')->where('id', $transactionId)->update(['status' => 'failed', 'updated_at' => now()]);
+            DB::table('transactions')->insert([
+                'reference' => 'REF_' . strtoupper(Str::random(12)),
+                'user_id' => $userId,
+                'type' => 'credit',
+                'channel' => 'Refund',
+                'provider' => 'SMS-Bus',
+                'amount' => $amount,
+                'status' => 'success',
+                'balance_after' => round((float) $wallet->balance + $amount, 2),
+                'description' => $description . ' [transaction #' . $transactionId . ']',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+    }
+
+    private function rentalResponse(SmsBusRental $rental)
+    {
+        return response()->json([
+            'success' => $rental->status === 'active',
+            'status' => $rental->status,
+            'message' => match ($rental->status) {
+                'active' => 'Number rented successfully.',
+                'failed' => 'SMS-Bus rejected the rental and the wallet was refunded. You can try again.',
+                'needs_attention' => 'This rental needs support review. Do not retry yet.',
+                default => 'This request is already being processed.',
+            },
+            'redirect' => route('history', ['tab' => 'rentals']),
+        ], $rental->status === 'active' ? 200 : 202);
+    }
+
+    private function exchangeRate(): float
+    {
+        $provider = \App\Models\Provider::where('api_identifier', 'smsbus')->first();
+        $rate = $provider ? \App\Models\Product::where('provider_id', $provider->id)
+            ->where('product_code', 'conversion_rate')->where('is_active', true)->value('client_price') : null;
+        return is_numeric($rate) && (float) $rate > 0 ? (float) $rate : 1500.0;
+    }
+}

@@ -288,17 +288,17 @@
 
                 <div class="p-6 space-y-4">
                     <div class="grid grid-cols-1 gap-4">
-                        <button type="button" onclick="showGetNumberComingSoon()"
+                        <button type="button" onclick="window.location.href='{{ route('smsbus-rent.index') }}'"
                                 class="group w-full text-left rounded-2xl border-2 border-emerald-200 bg-gradient-to-r from-emerald-50 to-green-50 p-4 shadow-sm hover:shadow-md hover:border-emerald-400 transition-all duration-200 active:scale-[0.99]">
                             <div class="flex items-start justify-between gap-4">
                                 <div>
-                                    <p class="text-xl font-bold text-gray-900">Buy Number</p>
-                                    <p class="text-sm text-gray-600 mt-1">Valid for more than 1 month</p>
+                                    <p class="text-xl font-bold text-gray-900">Rent Number</p>
+                                    <p class="text-sm text-gray-600 mt-1">Keep a number active for one month or longer</p>
                                 </div>
                                 <span class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-emerald-600 text-white font-bold text-xs shadow-md">1M+</span>
                             </div>
                             <div class="mt-3 flex items-center justify-between text-xs font-semibold">
-                                <span class="text-emerald-700">Long-term access</span>
+                                <span class="text-emerald-700">Choose an area and rental term</span>
                                 <span class="text-gray-400 group-hover:text-emerald-600">›</span>
                             </div>
                         </button>
@@ -319,12 +319,6 @@
                         </button>
                     </div>
 
-                    <div id="getNumberComingSoon" class="hidden mt-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 shadow-sm animate-pulse">
-                        <div class="flex items-center gap-2">
-                            <span class="inline-flex h-2.5 w-2.5 rounded-full bg-amber-500"></span>
-                            <span class="font-semibold">Buy Number is coming soon.</span>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>

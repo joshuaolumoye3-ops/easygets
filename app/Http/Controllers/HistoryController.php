@@ -11,6 +11,7 @@ use Carbon\Carbon;
 use App\Helpers\MoreThanPanelHelper;
 use App\Helpers\SmsBowerHelper;
 use Illuminate\Support\Facades\Auth;
+use App\Models\SmsBusRental;
 
 class HistoryController extends Controller
 {
@@ -88,15 +89,48 @@ class HistoryController extends Controller
                 ];
             });
 
+        $smsBusRate = $this->smsBusExchangeRate();
+        $rentals = SmsBusRental::where('user_id', $userId)
+            ->latest()
+            ->get()
+            ->map(fn (SmsBusRental $rental) => [
+                'id' => $rental->id,
+                'area_code' => $rental->area_code,
+                'area_name' => $rental->area_name,
+                'dialing_code' => $rental->dialing_code,
+                'mobile_number' => $rental->mobile_number,
+                'purpose' => $rental->purpose,
+                'months' => $rental->months,
+                'monthly_price' => round((float) $rental->unit_price * $smsBusRate, 2),
+                'amount' => number_format((float) $rental->amount, 2),
+                'status' => $rental->status,
+                'remark' => $rental->remark,
+                'expires_at' => $rental->expires_at?->toIso8601String(),
+                'keep_at' => $rental->keep_at?->toIso8601String(),
+                'created_at' => $rental->created_at?->format('M d, Y h:i A'),
+                'renew_url' => route('smsbus-rent.renew', $rental),
+                'messages_url' => route('smsbus-rent.messages', $rental),
+                'remark_url' => route('smsbus-rent.remark', $rental),
+            ]);
+
         return view('users.history', [
             'activations'       => $activations,
             'socialBoosts'      => $socialBoosts,
+            'rentals'           => $rentals,
             'newActivationId'   => $newActivationId,
             'newSocialBoostId'  => $newSocialBoostId,
             'logs'              => $this->fetchLogsForUser($userId),
             'esims'             => $this->fetchEsimsForUser($userId),
             'giftcards'         => $this->fetchGiftcardsForUser($userId),
         ]);
+    }
+
+    private function smsBusExchangeRate(): float
+    {
+        $providerId = DB::table('providers')->where('api_identifier', 'smsbus')->value('id');
+        $rate = $providerId ? DB::table('products')->where('provider_id', $providerId)
+            ->where('product_code', 'conversion_rate')->where('is_active', true)->value('client_price') : null;
+        return is_numeric($rate) && (float) $rate > 0 ? (float) $rate : 1500.0;
     }
 
     // ═══════════════════════════════════════════════════════════

@@ -15,12 +15,32 @@
     </div>
 
     <!-- Tabs -->
-    <div class="grid grid-cols-5 gap-1 px-4 mb-6 bg-white py-4">
+    <div class="grid grid-cols-6 gap-1 px-2 sm:px-4 mb-6 bg-white py-4">
         <button id="activationsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-green-800 text-white transition-colors">Activations</button>
         <button id="socialsBtn"     class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Socials</button>
         <button id="logsBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Logs</button>
         <button id="esimBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">eSIM</button>
         <button id="giftcardsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Giftcards</button>
+        <button id="rentalsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Rentals</button>
+    </div>
+
+    <div id="rentalsContent" class="space-y-3 px-4 transition-all duration-500 ease-in-out hidden">
+        @forelse($rentals as $rental)
+            <button type="button" onclick="openRentalModal({{ $rental['id'] }})" class="flex w-full items-center justify-between gap-3 border-b border-gray-200 bg-white px-2 py-4 text-left hover:bg-emerald-50/50">
+                <span class="flex min-w-0 items-center gap-3">
+                    <span class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-800">{{ strtoupper($rental['area_code']) }}</span>
+                    <span class="min-w-0"><span class="block truncate font-semibold text-gray-900">{{ $rental['dialing_code'] ? '+' . $rental['dialing_code'] . ' ' : '' }}{{ $rental['mobile_number'] ?? 'Rental pending' }}</span><span class="mt-0.5 block truncate text-xs text-gray-500">{{ $rental['area_name'] }}{{ $rental['purpose'] ? ' · ' . $rental['purpose'] : '' }}</span><span class="mt-0.5 block text-xs text-gray-400">Expires {{ $rental['expires_at'] ? \Carbon\Carbon::parse($rental['expires_at'])->format('M d, Y') : 'after confirmation' }}</span></span>
+                </span>
+                <span class="flex-shrink-0 text-right"><span class="block text-sm font-bold text-gray-900">₦{{ $rental['amount'] }}</span><span class="mt-1 inline-block text-xs font-semibold {{ $rental['status'] === 'active' ? 'text-emerald-700' : ($rental['status'] === 'failed' ? 'text-red-700' : 'text-amber-700') }}">{{ ucfirst($rental['status']) }}</span></span>
+            </button>
+        @empty
+            <div class="py-12 text-center">
+                <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-800"><svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h4" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+                <p class="font-semibold text-gray-800">No rented numbers yet</p>
+                <p class="mt-1 text-sm text-gray-500">Rent a number to keep its incoming SMS in one place.</p>
+                <a href="{{ route('smsbus-rent.index') }}" class="mt-4 inline-flex items-center gap-2 bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900">Browse available numbers</a>
+            </div>
+        @endforelse
     </div>
 
     <!-- ══════════════════════════════════════════════════════════
@@ -335,6 +355,12 @@
     <div class="bg-white rounded-2xl w-full max-w-md max-h-[90vh] overflow-y-auto"></div>
 </div>
 
+<div id="rentalModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-gray-950/60 p-3 sm:p-5" role="dialog" aria-modal="true" aria-labelledby="rentalModalTitle">
+    <div class="max-h-[94vh] w-full max-w-xl overflow-y-auto bg-white shadow-2xl">
+        <div id="rentalModalBody"></div>
+    </div>
+</div>
+
 <!-- ══════════════════════════════════════════════════════════
      SOCIAL BOOST MODAL
 ══════════════════════════════════════════════════════════ -->
@@ -597,6 +623,7 @@ function esimBadgeClass(string $status): string {
 <script>
 // ─── Server data ──────────────────────────────────────────────────────────────
 const ALL_ACTIVATIONS   = @json($activations);
+const ALL_RENTALS       = @json($rentals ?? []);
 const ALL_SOCIAL_BOOSTS = @json($socialBoosts);
 const ALL_LOGS          = @json($logs ?? []);
 const ALL_ESIMS         = @json($esims ?? []);
@@ -677,7 +704,9 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('logsBtn').addEventListener('click',        () => showTab('logs'));
     document.getElementById('esimBtn').addEventListener('click',        () => showTab('esim'));
     document.getElementById('giftcardsBtn').addEventListener('click',   () => showTab('giftcards'));
+    document.getElementById('rentalsBtn').addEventListener('click',     () => showTab('rentals'));
     document.getElementById('giftcardModal').addEventListener('click', e => { if (e.target === e.currentTarget) closeGiftcardModal(); });
+    document.getElementById('rentalModal').addEventListener('click', e => { if (e.target === e.currentTarget) closeRentalModal(); });
 
     // ── URL param redirect ─────────────────────────────────────────────────
     const tabParam = new URLSearchParams(window.location.search).get('tab');
@@ -685,6 +714,7 @@ document.addEventListener('DOMContentLoaded', function () {
     else if (tabParam === 'socials') showTab('socials');
     else if (tabParam === 'esim')    showTab('esim');
     else if (tabParam === 'giftcards') showTab('giftcards');
+    else if (tabParam === 'rentals') showTab('rentals');
     else showTab('activations');
 
     // ── Modal backdrop click ───────────────────────────────────────────────
@@ -710,10 +740,10 @@ document.addEventListener('DOMContentLoaded', function () {
 // TAB SWITCHING
 // ═════════════════════════════════════════════════════════════════════════════
 function showTab(tab) {
-    ['activationsContent', 'socialsContent', 'logsContent', 'esimsContent', 'giftcardsContent'].forEach(id => {
+    ['activationsContent', 'socialsContent', 'logsContent', 'esimsContent', 'giftcardsContent', 'rentalsContent'].forEach(id => {
         document.getElementById(id)?.classList.add('hidden');
     });
-    const btnIds = { activations: 'activationsBtn', socials: 'socialsBtn', logs: 'logsBtn', esim: 'esimBtn', giftcards: 'giftcardsBtn' };
+    const btnIds = { activations: 'activationsBtn', socials: 'socialsBtn', logs: 'logsBtn', esim: 'esimBtn', giftcards: 'giftcardsBtn', rentals: 'rentalsBtn' };
     Object.values(btnIds).forEach(id => {
         const btn = document.getElementById(id);
         if (!btn) return;
@@ -724,6 +754,7 @@ function showTab(tab) {
                     : tab === 'socials'      ? 'socialsContent'
                     : tab === 'esim'         ? 'esimsContent'
                     : tab === 'giftcards'    ? 'giftcardsContent'
+                    : tab === 'rentals'      ? 'rentalsContent'
                     : 'logsContent';
     document.getElementById(contentId)?.classList.remove('hidden');
     const activeBtn = document.getElementById(btnIds[tab]);
@@ -1852,6 +1883,125 @@ function gcRefresh(id) {
     if (!giftcard) return;
     showToast('Giftcard status is up to date.', 'success');
     openGiftcardModal(id);
+}
+
+let rentalMessagePage = 1;
+
+function rentalEscape(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+
+function openRentalModal(id) {
+    const rental = ALL_RENTALS.find(item => Number(item.id) === Number(id));
+    if (!rental) return;
+    const modal = document.getElementById('rentalModal');
+    const body = document.getElementById('rentalModalBody');
+    const expiry = rental.expires_at ? new Date(rental.expires_at).toLocaleString() : 'Not available';
+    const keepAtDate = rental.keep_at ? new Date(rental.keep_at) : null;
+    const canRenew = rental.status === 'active' && keepAtDate && keepAtDate > new Date();
+    const number = `${rental.dialing_code ? '+' + rental.dialing_code + ' ' : ''}${rental.mobile_number || ''}`;
+
+    body.innerHTML = `
+        <div class="border-b border-gray-200 px-5 py-4 sm:px-6">
+            <div class="flex items-start justify-between gap-4">
+                <div><p class="text-xs font-bold uppercase text-emerald-700">${rentalEscape(rental.area_name)} · ${rentalEscape(rental.area_code)}</p><h2 id="rentalModalTitle" class="mt-1 text-xl font-bold text-gray-950">${rentalEscape(number || 'Rental number')}</h2><p class="mt-1 text-sm text-gray-500">${rentalEscape(rental.purpose || 'General use')}</p></div>
+                <button type="button" onclick="closeRentalModal()" class="flex h-9 w-9 flex-shrink-0 items-center justify-center border border-gray-200 text-gray-500 hover:bg-gray-50" aria-label="Close rental details"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 6 12 12M18 6 6 18" stroke-width="2" stroke-linecap="round"/></svg></button>
+            </div>
+        </div>
+        <div class="space-y-5 px-5 py-5 sm:px-6">
+            <div class="grid grid-cols-2 gap-3 border-b border-gray-200 pb-4 text-sm"><div><p class="text-gray-500">Status</p><p class="mt-1 font-semibold text-emerald-800">${rentalEscape(rental.status)}</p></div><div><p class="text-gray-500">Rental term</p><p class="mt-1 font-semibold text-gray-900">${rentalEscape(rental.months)} month(s)</p></div><div><p class="text-gray-500">Expires</p><p class="mt-1 font-semibold text-gray-900">${rentalEscape(expiry)}</p></div><div><p class="text-gray-500">Renew by</p><p class="mt-1 font-semibold text-gray-900">${rental.keep_at ? rentalEscape(keepAtDate.toLocaleString()) : 'Unavailable'}</p></div></div>
+            <section>
+                <div class="mb-3 flex items-center justify-between gap-3"><div><h3 class="font-bold text-gray-900">Incoming messages</h3><p class="text-xs text-gray-500">Messages received on this number</p></div><button id="rentalRefreshMessages" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Refresh</button></div>
+                <div id="rentalMessages" class="max-h-64 space-y-3 overflow-y-auto border-y border-gray-200 py-3"><p class="text-sm text-gray-500">Loading messages…</p></div>
+                <div class="mt-3 flex items-center justify-between"><button id="rentalPrevPage" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 disabled:opacity-40">Previous</button><span id="rentalPageLabel" class="text-xs text-gray-500"></span><button id="rentalNextPage" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 disabled:opacity-40">Next</button></div>
+            </section>
+            <form id="rentalRemarkForm" class="border-t border-gray-200 pt-4"><label for="rentalRemark" class="block text-sm font-semibold text-gray-800">Private note</label><div class="mt-2 flex gap-2"><input id="rentalRemark" maxlength="200" value="${rentalEscape(rental.remark || '')}" placeholder="For example, personal account" class="min-w-0 flex-1 border border-gray-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none"><button class="bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black">Save</button></div><p id="rentalRemarkStatus" class="mt-2 hidden text-xs"></p></form>
+            ${canRenew ? `<form id="rentalRenewForm" class="border-t border-gray-200 pt-4"><h3 class="font-bold text-gray-900">Renew this number</h3><p class="mt-1 text-xs leading-5 text-gray-500">Renewal must complete before the provider reservation deadline above.</p><div class="mt-3 grid grid-cols-2 gap-2"><input id="rentalRenewMonths" type="number" inputmode="numeric" min="1" max="120" value="1" class="border border-gray-300 px-3 py-2 text-sm"><input id="rentalRenewPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Transaction PIN" class="border border-gray-300 px-3 py-2 text-sm"></div><p class="mt-2 text-sm font-semibold text-gray-900">Estimated total: <span id="rentalRenewTotal">₦${Number(rental.monthly_price || 0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></p><button id="rentalRenewButton" class="mt-2 w-full bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900">Renew number</button><p id="rentalRenewStatus" class="mt-2 hidden text-sm" role="status"></p></form>` : ''}
+            <p class="text-xs leading-5 text-gray-500">SMS is received and displayed here. SMS-Bus does not document outbound messaging through this rental API.</p>
+        </div>`;
+
+    rentalMessagePage = 1;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    loadRentalMessages(rental, 1);
+    document.getElementById('rentalRefreshMessages').addEventListener('click', () => loadRentalMessages(rental, rentalMessagePage));
+    document.getElementById('rentalPrevPage').addEventListener('click', () => loadRentalMessages(rental, Math.max(1, rentalMessagePage - 1)));
+    document.getElementById('rentalNextPage').addEventListener('click', () => loadRentalMessages(rental, rentalMessagePage + 1));
+    document.getElementById('rentalRemarkForm').addEventListener('submit', event => saveRentalRemark(event, rental));
+    document.getElementById('rentalRenewForm')?.addEventListener('submit', event => renewRental(event, rental));
+    document.getElementById('rentalRenewMonths')?.addEventListener('input', event => {
+        const total = Number(rental.monthly_price || 0) * Number(event.target.value || 1);
+        document.getElementById('rentalRenewTotal').textContent = '₦' + total.toLocaleString('en-NG', {minimumFractionDigits:2, maximumFractionDigits:2});
+    });
+}
+
+function closeRentalModal() {
+    const modal = document.getElementById('rentalModal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+async function loadRentalMessages(rental, page) {
+    const container = document.getElementById('rentalMessages');
+    if (!container) return;
+    container.innerHTML = '<p class="text-sm text-gray-500">Loading messages…</p>';
+    try {
+        const response = await fetch(`${rental.messages_url}?page=${page}`, {headers:{'Accept':'application/json'}});
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Unable to load messages.');
+        const payload = result.data || {};
+        const messages = Array.isArray(payload.list) ? payload.list : [];
+        rentalMessagePage = Number(payload.page_num || page);
+        const totalPages = Math.max(1, Number(payload.total_page || 1));
+        container.innerHTML = messages.length ? messages.map(message => `<article class="border-b border-gray-100 py-3 last:border-0"><p class="whitespace-pre-wrap break-words text-sm text-gray-900">${rentalEscape(message.content)}</p><p class="mt-2 text-xs text-gray-400">${rentalEscape(message.receive_at ? new Date(message.receive_at).toLocaleString() : '')}</p></article>`).join('') : '<p class="py-4 text-center text-sm text-gray-500">No messages received yet.</p>';
+        document.getElementById('rentalPageLabel').textContent = `Page ${rentalMessagePage} of ${totalPages}`;
+        document.getElementById('rentalPrevPage').disabled = rentalMessagePage <= 1;
+        document.getElementById('rentalNextPage').disabled = rentalMessagePage >= totalPages;
+    } catch (error) {
+        container.innerHTML = `<p class="py-3 text-sm text-red-700">${rentalEscape(error.message || 'Unable to load messages.')}</p>`;
+    }
+}
+
+async function saveRentalRemark(event, rental) {
+    event.preventDefault();
+    const status = document.getElementById('rentalRemarkStatus');
+    status.textContent = 'Saving…';
+    status.className = 'mt-2 text-xs text-gray-500';
+    try {
+        const response = await fetch(rental.remark_url, {method:'PUT',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},body:JSON.stringify({remark:document.getElementById('rentalRemark').value})});
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Unable to save note.');
+        rental.remark = document.getElementById('rentalRemark').value;
+        status.textContent = 'Note saved.';
+        status.className = 'mt-2 text-xs text-emerald-700';
+    } catch (error) {
+        status.textContent = error.message || 'Unable to save note.';
+        status.className = 'mt-2 text-xs text-red-700';
+    }
+}
+
+async function renewRental(event, rental) {
+    event.preventDefault();
+    const button = document.getElementById('rentalRenewButton');
+    const status = document.getElementById('rentalRenewStatus');
+    button.disabled = true;
+    button.textContent = 'Processing…';
+    status.classList.remove('hidden');
+    status.textContent = 'Confirming renewal with SMS-Bus.';
+    status.className = 'mt-2 text-sm text-gray-500';
+    try {
+        const response = await fetch(rental.renew_url, {method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},body:JSON.stringify({months:Number(document.getElementById('rentalRenewMonths').value),pin:document.getElementById('rentalRenewPin').value})});
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Renewal failed.');
+        status.textContent = 'Renewed successfully. Reloading rental details…';
+        status.className = 'mt-2 text-sm text-emerald-700';
+        setTimeout(() => window.location.reload(), 700);
+    } catch (error) {
+        status.textContent = error.message || 'Renewal failed.';
+        status.className = 'mt-2 text-sm text-red-700';
+        button.disabled = false;
+        button.textContent = 'Renew number';
+    }
 }
 
 function showToast(message, type = 'success') {
