@@ -16,12 +16,12 @@
 
     <!-- Tabs -->
     <div class="grid grid-cols-6 gap-1 px-2 sm:px-4 mb-6 bg-white py-4">
-        <button id="activationsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-green-800 text-white transition-colors">One-time</button>
-        <button id="rentalsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Rentals</button>
-        <button id="socialsBtn"     class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Socials</button>
-        <button id="logsBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Logs</button>
-        <button id="esimBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">eSIM</button>
+        <button id="activationsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-green-800 text-white transition-colors">Activations</button>
+        <button id="socialsBtn"     class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Socials</button>
+        <button id="logsBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Logs</button>
+        <button id="esimBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">eSIM</button>
         <button id="giftcardsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Giftcards</button>
+        <button id="rentalsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Rentals</button>
     </div>
 
     <div id="rentalsContent" class="space-y-3 px-4 transition-all duration-500 ease-in-out hidden">
@@ -210,6 +210,7 @@
                                 <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                           d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                                </svg>
                             @else
                                 <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -1034,6 +1035,613 @@ function openSocialModal(boostId) {
 
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+}
+
+function closeSocialModal() {
+    document.getElementById('socialModal').classList.add('hidden');
+    document.getElementById('socialModal').classList.remove('flex');
+    currentSocialBoostId = null;
+}
+
+function checkSocialStatus(boostId) {
+    const btn = document.getElementById('refresh-status-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Checking...'; }
+
+    fetch('/app/history/get-social-status', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+        },
+        body: JSON.stringify({ transaction_id: boostId }),
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success && data.data) {
+            socialLiveData[boostId] = data.data;
+            updateModalStatus(data.data);
+            updateSocialCard(boostId, data.data.local_status, data.data);
+            showToast('Status updated!', 'success');
+        } else {
+            showToast(data.message || 'Unable to fetch status', 'error');
+        }
+    })
+    .catch(() => showToast('Error checking status', 'error'))
+    .finally(() => {
+        if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; }
+    });
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// LOGS MODAL
+// ═════════════════════════════════════════════════════════════════════════════
+function openLogsModal(logId) {
+    const modal = document.getElementById('logsModal');
+    const log   = logsData[logId];
+    if (!log) return;
+
+    const credentials = Array.isArray(log.credentials)
+        ? log.credentials.map(item => item ?? '')
+        : (log.login_details ? [log.login_details] : []);
+    const filledCredentials = credentials.filter(item => item && item.trim() !== '');
+    const totalQty = Number(log.quantity || Math.max(1, filledCredentials.length || 1));
+    const hasDetails = filledCredentials.length > 0;
+    const isPending = (log.status ?? '').toLowerCase() === 'pending';
+    const statusText = filledCredentials.length === totalQty ? 'Fulfilled' : (isPending ? 'Pending' : capitalizeFirst(log.status ?? 'Unknown'));
+    const statusBadge = filledCredentials.length === totalQty ? 'chip-fulfilled' : (isPending ? 'chip-pending' : 'chip-failed');
+
+    let credentialsHtml = '';
+    if (credentials.length > 0) {
+        credentialsHtml = credentials.map((item, index) => {
+            const trimmed = item ? item.trim() : '';
+            const isFilled = trimmed !== '';
+            return `
+                <div class="bg-white border border-gray-200 rounded-xl p-4 mb-4">
+                    <div class="flex items-start justify-between mb-3">
+                        <p class="text-xs text-slate-500 font-bold uppercase tracking-wider flex items-center gap-2">
+                            Account ${index + 1}
+                        </p>
+                        ${isFilled ? `<button onclick="copyLogCredsFromModal(${logId}, ${index})" class="text-indigo-600 hover:text-indigo-700 transition">
+                            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                      d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                            </svg> Copy</button>` : '<span class="text-xs text-yellow-700">Pending details</span>'}
+                    </div>
+                    ${isFilled
+                        ? `<pre id="modal-creds-body-${logId}-${index}" class="text-sm font-mono bg-gray-50 p-3 rounded border border-gray-200 overflow-auto max-h-48 text-gray-800" style="white-space: pre-wrap; word-break: break-all;">${escapeHtml(trimmed)}</pre>`
+                        : `<div class="rounded-xl bg-yellow-50 border border-yellow-200 p-4 text-sm text-yellow-900">Pending delivery for this account. Check back once the admin fills it in.</div>`}
+                </div>`;
+        }).join('');
+    }
+
+    let notesHtml = '';
+    if (!empty(log.notes)) {
+        notesHtml = `
+            <div class="bg-amber-50 border-l-4 border-amber-500 rounded-lg p-4 mb-4">
+                <p class="text-xs text-amber-700 font-bold uppercase tracking-wider mb-2">Note from support</p>
+                <p class="text-sm text-amber-900 leading-relaxed">${escapeHtml(log.notes)}</p>
+            </div>`;
+    }
+
+    let pendingHtml = '';
+    if (!hasDetails) {
+        pendingHtml = `
+            <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-5 mb-4">
+                <div class="flex gap-3">
+                    <div class="text-2xl flex-shrink-0">⏱️</div>
+                    <div>
+                        <h4 class="font-bold text-yellow-900 mb-2">We're preparing your order</h4>
+                        <p class="text-sm text-yellow-800 mb-3">
+                            Our team is working on delivering your login credentials. This usually takes a few minutes — check back shortly or refresh the page to see the latest update.
+                        </p>
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-2 text-sm">
+                                <svg width="14" height="14" fill="currentColor" class="text-green-600" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 111.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+                                </svg>
+                                <span class="text-green-700 font-medium">Payment confirmed</span>
+                            </div>
+                            <div class="flex items-center gap-2 text-sm">
+                                <svg width="14" height="14" fill="currentColor" class="text-green-600" viewBox="0 0 20 20">
+                                    <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 111.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
+                                </svg>
+                                <span class="text-green-700 font-medium">Order received</span>
+                            </div>
+                            <div class="flex items-center gap-2 text-sm">
+                                <div class="animate-spin rounded-full h-3 w-3 border-2 border-yellow-500 border-t-transparent flex-shrink-0"></div>
+                                <span class="text-yellow-800 font-medium">Delivering credentials…</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    modal.querySelector('.bg-white').innerHTML = `
+        <div class="p-6">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold text-gray-900">Log Details</h2>
+                <button onclick="closeLogsModal()" class="text-gray-400 hover:text-gray-600 transition">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="bg-gradient-to-br from-indigo-50 to-blue-100 rounded-xl p-4 mb-6">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <p class="text-sm font-medium text-indigo-700 mb-1">Product</p>
+                        <p class="text-lg font-bold text-gray-900">${escapeHtml(log.product_name ?? log.service_name ?? 'Logs')}</p>
+                    </div>
+                    <span class="px-3 py-1 text-xs font-bold rounded-full ${statusBadge}">
+                        <span class="dot" style="display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:5px; vertical-align:middle;"></span>
+                        ${statusText}
+                    </span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-gray-50 rounded-lg p-3">
+                    <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Reference</p>
+                    <p class="text-sm font-semibold text-indigo-700 font-mono">${!empty(log.reference) ? escapeHtml(log.reference) : '—'}</p>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-3">
+                    <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Country</p>
+                    <p class="text-sm font-semibold text-gray-900">${!empty(log.country) ? escapeHtml(log.country) : '—'}</p>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-3">
+                    <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Amount</p>
+                    <p class="text-sm font-semibold text-amber-700 font-mono">${!empty(log.amount) ? escapeHtml(log.amount) : '₦0.00'}</p>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-3">
+                    <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Order Date</p>
+                    <p class="text-sm font-semibold text-gray-900">${!empty(log.date) ? escapeHtml(log.date) : 'N/A'}</p>
+                </div>
+            </div>
+
+            ${pendingHtml}
+
+            ${credentialsHtml}
+
+            ${notesHtml}
+
+            <div class="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                <p class="text-xs text-blue-800">
+                    <span class="font-semibold">💡 Tip:</span> Keep your credentials safe and never share them with anyone.
+                </p>
+            </div>
+        </div>`;
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeLogsModal() {
+    document.getElementById('logsModal').classList.add('hidden');
+    document.getElementById('logsModal').classList.remove('flex');
+}
+
+function copyLogCredsFromModal(logId, index) {
+    const body = document.getElementById(`modal-creds-body-${logId}-${index}`) || document.getElementById(`modal-creds-body-${logId}`);
+    if (!body) return;
+
+    navigator.clipboard.writeText(body.innerText).then(() => {
+        showToast('Credentials copied!', 'success');
+    }).catch(() => showToast('Failed to copy', 'error'));
+}
+
+function empty(val) {
+    return !val || (typeof val === 'string' && val.trim() === '') || (Array.isArray(val) && val.length === 0) || (typeof val === 'object' && Object.keys(val).length === 0);
+}
+
+function capitalizeFirst(str) {
+    return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+function escapeHtml(text) {
+    const map = {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+    };
+    return text.replace(/[&<>"']/g, m => map[m]);
+}
+
+function updateModalStatus(d) {
+    const localStatus = d.local_status;
+    const label       = statusLabel(localStatus);
+
+    const badge = document.getElementById('modal-status-badge');
+    if (badge) {
+        badge.textContent = label;
+        badge.className   = `px-2 py-1 text-xs font-semibold rounded-full ${badgeClass(localStatus)}`;
+    }
+
+    if (d.start_count !== null && d.start_count !== undefined) {
+        const el = document.getElementById('modal-start-count');
+        if (el) el.textContent = parseInt(d.start_count).toLocaleString();
+    }
+
+    const boostQty = ALL_SOCIAL_BOOSTS.find(b => b.id === currentSocialBoostId)?.quantity || 0;
+
+    if (d.remains !== null && d.remains !== undefined) {
+        const remains   = parseInt(d.remains);
+        const delivered = Math.max(0, boostQty - remains);
+        const pct       = boostQty > 0 ? Math.max(0, Math.min(100, Math.round(delivered / boostQty * 100))) : 0;
+
+        const remainsEl   = document.getElementById('modal-remains');
+        const deliveredEl = document.getElementById('modal-delivered');
+        const fill        = document.getElementById('modal-progress-fill');
+        const pctEl       = document.getElementById('modal-progress-text');
+
+        if (remainsEl)   remainsEl.textContent  = remains.toLocaleString();
+        if (deliveredEl) deliveredEl.textContent = delivered.toLocaleString();
+        if (fill)        fill.style.width        = pct + '%';
+        if (pctEl)       pctEl.textContent       = pct + '% complete';
+
+        if (fill && (localStatus === 'success' || localStatus === 'completed')) {
+            fill.classList.replace('bg-purple-600', 'bg-green-500');
+        }
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ESIM MODAL
+// ═════════════════════════════════════════════════════════════════════════════
+function esimBadgeClassJs(status) {
+    const map = {
+        success:   'bg-green-100 text-green-700',
+        completed: 'bg-green-100 text-green-700',
+        pending:   'bg-yellow-100 text-yellow-700',
+        failed:    'bg-red-100 text-red-700',
+        cancelled: 'bg-gray-100 text-gray-700',
+        refunded:  'bg-purple-100 text-purple-700',
+    };
+    return map[status] || 'bg-gray-100 text-gray-700';
+}
+
+function openEsimModal(id) {
+    const modal = document.getElementById('esimModal');
+    const esim  = esimsData[id];
+    if (!esim) return;
+
+    const upload = esim.esim_upload;
+
+    let detailsHtml = '';
+    if (upload) {
+        let imagesHtml = '';
+        let linkHtml = '';
+        if (Array.isArray(upload.images) && upload.images.length > 0) {
+            imagesHtml = `
+                <div class="mt-3">
+                    <p class="text-xs text-green-700 font-medium uppercase mb-2">QR Code / Images</p>
+                    <div class="flex flex-wrap gap-2">
+                        ${upload.images.map(url => `
+                            <img src="${url}" onclick="openEsimImage('${url.replace(/'/g,"\\'")}')"
+                                 style="width:72px;height:72px;object-fit:cover;border-radius:10px;cursor:pointer;border:1px solid #bbf7d0;"
+                                 onerror="this.style.display='none'">
+                        `).join('')}
+                    </div>
+                </div>`;
+        }
+
+        if (upload.link) {
+            try {
+                const linkUrl = new URL(upload.link);
+                if (linkUrl.protocol === 'http:' || linkUrl.protocol === 'https:') {
+                    const safeLink = escapeHtml(linkUrl.href);
+                    linkHtml = `
+                        <div class="mt-3">
+                            <p class="text-xs text-green-700 font-medium uppercase mb-2">Shared image or resource</p>
+                            <img src="${safeLink}" alt="eSIM resource" class="max-h-64 max-w-full rounded-lg border border-green-200 object-contain"
+                                 onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden')">
+                            <div class="hidden space-y-2">
+                                <a href="${safeLink}" target="_blank" rel="noopener noreferrer" class="block break-all text-blue-700 underline">${safeLink}</a>
+                                <a href="${safeLink}" target="_blank" rel="noopener noreferrer" class="inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white">Open link</a>
+                            </div>
+                        </div>`;
+                }
+            } catch (error) {
+                linkHtml = '';
+            }
+        }
+
+        detailsHtml = `
+            <div class="bg-green-50 border-2 border-green-200 rounded-xl p-4 mb-4">
+                <p class="text-xs text-green-700 font-medium uppercase mb-1">ICCID / Activation Number</p>
+                <div class="flex items-center justify-between gap-2">
+                    <p class="text-sm font-bold text-gray-900 break-all">${upload.number ? escapeHtml(String(upload.number)) : '—'}</p>
+                    ${upload.number ? `<button onclick="copyToClipboard('${String(upload.number).replace(/'/g,"\\'")}', this)" class="text-green-600 flex-shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                    </button>` : ''}
+                </div>
+                ${upload.details ? `
+                    <div class="mt-3 pt-3 border-t border-green-100">
+                        <p class="text-xs text-green-700 font-medium uppercase mb-1">Setup Instructions</p>
+                        <p class="text-sm text-gray-700 whitespace-pre-line leading-relaxed">${escapeHtml(upload.details)}</p>
+                    </div>` : ''}
+                ${imagesHtml}
+                ${linkHtml}
+            </div>`;
+    } else {
+        detailsHtml = `
+            <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-5 mb-4">
+                <div class="flex gap-3">
+                    <div class="text-2xl flex-shrink-0">⏱️</div>
+                    <div>
+                        <h4 class="font-bold text-yellow-900 mb-2">We're preparing your eSIM</h4>
+                        <p class="text-sm text-yellow-800">
+                            Your activation details (QR code and setup instructions) will appear here once your eSIM is ready. This usually takes a short while — check back soon.
+                        </p>
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    modal.querySelector('.bg-white').innerHTML = `
+        <div class="p-6">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold text-gray-900">eSIM Details</h2>
+                <button onclick="closeEsimModal()" class="text-gray-400 hover:text-gray-600">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl p-4 mb-4">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-3">
+                        ${esim.country_code
+                            ? `<img src="https://flagcdn.com/w80/${esim.country_code}.png" alt="flag" class="w-12 h-12 rounded-lg object-cover">`
+                            : `<div class="w-12 h-12 bg-blue-600 rounded-lg flex items-center justify-center text-white text-xl">📶</div>`}
+                        <div>
+                            <p class="font-semibold text-gray-800">${escapeHtml(esim.country_name)}</p>
+                            <p class="text-xs text-gray-600">${escapeHtml(esim.package || 'eSIM Plan')}${esim.validity ? ' • ' + escapeHtml(esim.validity) : ''}</p>
+                        </div>
+                    </div>
+                    <span class="px-2 py-1 text-xs font-semibold rounded-full ${esimBadgeClassJs(esim.raw_status)}">
+                        ${esim.status}
+                    </span>
+                </div>
+            </div>
+
+            ${detailsHtml}
+
+            <div class="bg-gray-50 rounded-xl p-4">
+                <div class="grid grid-cols-2 gap-3 text-sm">
+                    <div><p class="text-gray-500">Amount</p><p class="font-semibold text-gray-900">${esim.amount}</p></div>
+                    <div><p class="text-gray-500">Date</p><p class="font-semibold text-gray-900 text-xs">${esim.date}</p></div>
+                    <div class="col-span-2"><p class="text-gray-500">Reference</p><p class="font-semibold text-gray-900 text-xs break-all">${esim.reference || '—'}</p></div>
+                </div>
+            </div>
+        </div>`;
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeEsimModal() {
+    document.getElementById('esimModal').classList.add('hidden');
+    document.getElementById('esimModal').classList.remove('flex');
+}
+
+function openEsimImage(url) {
+    document.getElementById('esimFullScreenImage').src = url;
+    const m = document.getElementById('esimImageModal');
+    m.classList.remove('hidden');
+    m.classList.add('flex');
+}
+
+function closeEsimImageModal() {
+    const m = document.getElementById('esimImageModal');
+    m.classList.add('hidden');
+    m.classList.remove('flex');
+    document.getElementById('esimFullScreenImage').src = '';
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ACTIVATION BACKGROUND POLLING
+// ═════════════════════════════════════════════════════════════════════════════
+function startGlobalPolling() {
+    if (globalPollingInterval) return;
+    document.getElementById('pollingIndicator')?.classList.remove('hidden');
+
+    globalPollingInterval = setInterval(() => {
+        let anyPending = false;
+        ALL_ACTIVATIONS.forEach(a => {
+            if (a.raw_status === 'pending' && activationPollingStatus[a.id]) {
+                anyPending = true;
+                checkForSmsBackground(a.id);
+            }
+        });
+        if (!anyPending) stopGlobalPolling();
+    }, 3000);
+}
+
+function stopGlobalPolling() {
+    if (globalPollingInterval) { clearInterval(globalPollingInterval); globalPollingInterval = null; }
+    document.getElementById('pollingIndicator')?.classList.add('hidden');
+}
+
+function checkForSmsBackground(activationId) {
+    fetch('/app/history/get-sms', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+        },
+        body: JSON.stringify({ activation_id: activationId }),
+    })
+    .then(r => r.json())
+    .then(data => {
+        if (data.success && data.sms_code) {
+            activationPollingStatus[activationId] = false;
+            updateActivationCardFrontend(activationId, data.sms_code, 'completed');
+            if (currentActivationId === activationId) updateOpenModalWithSms(activationId, data.sms_code);
+            showToast('📱 SMS received!', 'success');
+        } else if (data.status === 'expired') {
+            activationPollingStatus[activationId] = false;
+            updateActivationCardFrontend(activationId, null, 'expired');
+        }
+    })
+    .catch(() => {});
+}
+
+function updateActivationCardFrontend(activationId, smsCode, status) {
+    const card  = document.querySelector(`[data-activation-id="${activationId}"]`);
+    if (!card) return;
+    const badge = card.querySelector('.otp-status');
+    if (!badge) return;
+
+    if (status === 'completed') {
+        badge.textContent = 'Completed';
+        badge.className   = 'otp-status inline-block px-2 py-1 text-xs font-semibold rounded-full mt-1 bg-green-100 text-green-700';
+    } else if (status === 'expired') {
+        badge.textContent = 'Expired';
+        badge.className   = 'otp-status inline-block px-2 py-1 text-xs font-semibold rounded-full mt-1 bg-red-100 text-red-700';
+    } else if (status === 'cancelled') {
+        badge.textContent = 'Cancelled';
+        badge.className   = 'otp-status inline-block px-2 py-1 text-xs font-semibold rounded-full mt-1 bg-gray-100 text-gray-700';
+    }
+}
+
+function updateOpenModalWithSms(activationId, smsCode) {
+    const smsSection = document.getElementById('smsCodeSection');
+    if (smsSection) {
+        smsSection.innerHTML = `
+            <div class="bg-green-50 border-2 border-green-200 rounded-lg p-4">
+                <div class="flex items-center justify-between">
+                    <p class="text-3xl font-bold text-green-700 tracking-wider">${smsCode}</p>
+                    <button onclick="copyToClipboard('${smsCode}', this)" class="text-green-600">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>`;
+        const statusBadge = document.getElementById('statusBadge');
+        if (statusBadge) {
+            statusBadge.textContent = 'Completed';
+            statusBadge.className   = 'px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-700';
+        }
+    }
+    stopPolling();
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ACTIVATION MODAL
+// ═════════════════════════════════════════════════════════════════════════════
+function openActivationModal(arg1, arg2) {
+    let activationId = typeof arg1 === 'number' ? arg1 : (typeof arg2 === 'number' ? arg2 : null);
+    if (!activationId) return;
+    try { if (arg1 && arg1.preventDefault) { arg1.preventDefault(); arg1.stopPropagation(); } } catch(e){}
+
+    currentActivationId = activationId;
+    const modal      = document.getElementById('activationModal');
+    const activation = ALL_ACTIVATIONS.find(a => a.id === activationId);
+    if (!activation) return;
+
+    modal.querySelector('.bg-white').innerHTML = `
+        <div class="p-6">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold text-gray-900">Activation Details</h2>
+                <button onclick="closeActivationModal()" class="text-gray-400 hover:text-gray-600">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="bg-gradient-to-br from-green-50 to-green-100 rounded-xl p-4 mb-4">
+                <div class="flex items-center justify-between mb-3">
+                    <div class="flex items-center space-x-3">
+                        ${activation.service_logo
+                            ? `<img src="${activation.service_logo}" alt="${activation.service_name}" class="w-12 h-12 object-contain bg-white rounded-lg p-2">`
+                            : `<div class="w-12 h-12 bg-green-600 rounded-lg flex items-center justify-center text-white font-bold">${activation.service_name.substring(0,2).toUpperCase()}</div>`}
+                        <div>
+                            <p class="text-sm font-semibold text-gray-800">${activation.service_name}</p>
+                            <p class="text-xs text-gray-600">${activation.country_name}</p>
+                        </div>
+                    </div>
+                    <img src="https://flagcdn.com/w80/${activation.flag}.png" alt="flag" class="w-12 h-12 rounded-lg object-cover">
+                </div>
+            </div>
+
+            <div class="bg-gray-50 rounded-xl p-4 mb-4">
+                <p class="text-xs text-gray-500 font-medium uppercase mb-1">Phone Number</p>
+                <div class="flex items-center justify-between">
+                    <p class="text-lg font-bold text-gray-900">${activation.number}</p>
+                    <button onclick="copyToClipboard('${activation.number}', this)" class="text-green-600">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white border-2 border-gray-200 rounded-xl p-4 mb-4" id="smsCodeSection">
+                <div class="flex items-center justify-between mb-3">
+                    <p class="text-xs text-gray-500 font-medium uppercase">SMS Code</p>
+                    <span id="statusBadge" class="px-2 py-1 text-xs font-semibold rounded-full
+                        ${activation.raw_status === 'completed' ? 'bg-green-100 text-green-700'
+                          : activation.raw_status === 'pending'  ? 'bg-yellow-100 text-yellow-700'
+                          : 'bg-red-100 text-red-700'}">
+                        ${activation.status}
+                    </span>
+                </div>
+                ${activation.sms_code ? `
+                    <div class="bg-green-50 border-2 border-green-200 rounded-lg p-4">
+                        <div class="flex items-center justify-between">
+                            <p class="text-3xl font-bold text-green-700 tracking-wider">${activation.sms_code}</p>
+                            <button onclick="copyToClipboard('${activation.sms_code}', this)" class="text-green-600">
+                                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                          d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                                </svg>
+                            </button>
+                        </div>
+                    </div>
+                ` : activation.raw_status === 'pending' ? `
+                    <div class="text-center py-6">
+                        <div class="flex items-center justify-center mb-3">
+                            <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-green-600"></div>
+                            <span class="ml-2 text-sm text-green-600 font-medium">Waiting for SMS...</span>
+                        </div>
+                        <p class="text-sm text-gray-500 mt-1" id="countdownTimer"></p>
+                    </div>
+                ` : `
+                    <div class="text-center py-4">
+                        <p class="text-red-600 font-medium">No SMS received</p>
+                    </div>
+                `}
+            </div>
+
+            <div class="bg-gray-50 rounded-xl p-4 mb-4">
+                <div class="grid grid-cols-2 gap-3 text-sm">
+                    <div><p class="text-gray-500">Amount</p><p class="font-semibold text-gray-900">${activation.amount}</p></div>
+                    <div><p class="text-gray-500">Date</p><p class="font-semibold text-gray-900">${activation.date}</p></div>
+                    <div><p class="text-gray-500">Request ID</p><p class="font-semibold text-gray-900 text-xs">${activation.request_id}</p></div>
+                </div>
+            </div>
+
+            ${activation.raw_status === 'pending' ? `
+                <button onclick="cancelActivation(${activation.id}, this)"
+                        class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-3 px-4 rounded-xl transition-colors">
+                    Cancel & Refund
+                </button>` : ''}
+        </div>`;
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
 
     if (activation.raw_status === 'pending') {
         setTimeout(() => updateCountdown(activation.expires_at), 10);
@@ -1156,8 +1764,10 @@ function cancelActivation(activationId, btnEl) {
     });
 }
 
-function rentalEscape(value) {
-    return String(value ?? '').replace(/[
+// ═════════════════════════════════════════════════════════════════════════════
+// UTILITIES
+// ═════════════════════════════════════════════════════════════════════════════
+function copyToClipboard(text, btnEl) {
     navigator.clipboard.writeText(text).then(() => {
         showToast('Copied!', 'success');
         if (btnEl) {
@@ -1175,8 +1785,6 @@ function closeGiftcardModal() {
     modal.classList.remove('flex');
 }
 
-function openGiftcardModal(id) {
-    const modal = document.getElementById('
 function openGiftcardModal(id) {
     const modal = document.getElementById('giftcardModal');
     const giftcard = giftcardsData[id];
@@ -1277,321 +1885,134 @@ function gcRefresh(id) {
     openGiftcardModal(id);
 }
 
-let rentalCancelInterval = null;
+let rentalMessagePage = 1;
 
-function closeRentalModal() {
-    const modal = document.getElementById('rentalModal');
-    if (!modal) return;
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
-    if (rentalCancelInterval) clearInterval(rentalCancelInterval);
-    rentalCancelInterval = null;
+function rentalEscape(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 }
 
 function openRentalModal(id) {
     const rental = ALL_RENTALS.find(item => Number(item.id) === Number(id));
     if (!rental) return;
-
     const modal = document.getElementById('rentalModal');
     const body = document.getElementById('rentalModalBody');
     const expiry = rental.expires_at ? new Date(rental.expires_at).toLocaleString() : 'Not available';
     const keepAtDate = rental.keep_at ? new Date(rental.keep_at) : null;
-    const cancelDeadline = rental.cancel_deadline ? new Date(rental.cancel_deadline) : null;
-    const canCancel = Boolean(rental.can_cancel && cancelDeadline && cancelDeadline > new Date() && rental.status === 'active');
     const canRenew = rental.status === 'active' && keepAtDate && keepAtDate > new Date();
     const number = `${rental.dialing_code ? '+' + rental.dialing_code + ' ' : ''}${rental.mobile_number || ''}`;
 
     body.innerHTML = `
-        <div class="border-b border-slate-100 px-5 py-4 sm:px-6">
+        <div class="border-b border-gray-200 px-5 py-4 sm:px-6">
             <div class="flex items-start justify-between gap-4">
-                <div class="min-w-0">
-                    <p class="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">${rentalEscape(rental.area_name)} · ${rentalEscape(rental.area_code)}</p>
-                    <h2 id="rentalModalTitle" class="mt-1 truncate text-xl font-bold text-slate-950">${rentalEscape(number || 'Rental pending')}</h2>
-                    <p class="mt-1 text-sm text-slate-500">General use · ${rentalEscape(rental.months)} month rental</p>
-                </div>
-                <button type="button" onclick="closeRentalModal()" class="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200" aria-label="Close rental details">
-                    <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 6 12 12M18 6 6 18" stroke-width="2" stroke-linecap="round"/></svg>
-                </button>
+                <div><p class="text-xs font-bold uppercase text-emerald-700">${rentalEscape(rental.area_name)} · ${rentalEscape(rental.area_code)}</p><h2 id="rentalModalTitle" class="mt-1 text-xl font-bold text-gray-950">${rentalEscape(number || 'Rental number')}</h2><p class="mt-1 text-sm text-gray-500">${rentalEscape(rental.purpose || 'General use')}</p></div>
+                <button type="button" onclick="closeRentalModal()" class="flex h-9 w-9 flex-shrink-0 items-center justify-center border border-gray-200 text-gray-500 hover:bg-gray-50" aria-label="Close rental details"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 6 12 12M18 6 6 18" stroke-width="2" stroke-linecap="round"/></svg></button>
             </div>
         </div>
-
-        <div class="px-5 py-5 sm:px-6">
-            <div class="rounded-2xl bg-slate-950 p-4 text-white">
-                <div class="flex items-start justify-between gap-4">
-                    <div><p class="text-xs text-slate-400">Number status</p><p class="mt-1 text-base font-bold ${rental.status === 'cancelled' ? 'text-slate-300' : 'text-emerald-300'}">${rental.status === 'cancelled' ? 'Cancelled & refunded' : rental.status === 'active_received' ? 'Messages received' : rental.status === 'needs_attention' ? 'Needs review' : rental.status.charAt(0).toUpperCase() + rental.status.slice(1)}</p></div>
-                    <span class="rounded-full ${canCancel ? 'bg-amber-400/15 text-amber-200' : 'bg-white/10 text-slate-300'} px-3 py-1 text-xs font-semibold">${canCancel ? 'Free cancellation available' : 'Cancellation unavailable'}</span>
-                </div>
-                ${canCancel ? `<div id="rentalCancelCountdown" class="mt-3 border-t border-white/10 pt-3 text-sm text-slate-300">Cancellation window closes <strong class="text-white">soon</strong></div>` : ''}
-            </div>
-
-            <div class="mt-4 grid grid-cols-2 gap-3">
-                <div class="rounded-2xl border border-slate-200 p-3"><p class="text-xs text-slate-500">Expires</p><p class="mt-1 text-sm font-bold text-slate-900">${rentalEscape(expiry)}</p></div>
-                <div class="rounded-2xl border border-slate-200 p-3"><p class="text-xs text-slate-500">Renewal deadline</p><p class="mt-1 text-sm font-bold text-slate-900">${rental.keep_at ? rentalEscape(keepAtDate.toLocaleString()) : 'Unavailable'}</p></div>
-            </div>
-
-            ${canCancel ? `
-            <div class="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                <div class="flex items-start gap-3">
-                    <div class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-amber-100 text-amber-800">↩</div>
-                    <div class="min-w-0 flex-1"><h3 class="text-sm font-bold text-amber-950">Cancel this rental</h3><p class="mt-1 text-xs leading-5 text-amber-800">Available only within 20 minutes and only before this number receives an SMS.</p></div>
-                </div>
-                <button type="button" id="openRentalCancelButton" class="mt-4 w-full rounded-xl border border-red-200 bg-white px-4 py-3 text-sm font-bold text-red-700 hover:bg-red-50">Cancel & refund rental</button>
-                <div id="rentalCancelConfirmPanel" class="mt-3 hidden rounded-xl border border-red-100 bg-white p-3">
-                    <p class="text-sm font-bold text-slate-900">Confirm cancellation</p>
-                    <p class="mt-1 text-xs leading-5 text-slate-500">The full paid rental amount will be returned to your wallet only after SMS-Bus confirms cancellation.</p>
-                    <label for="rentalCancelPin" class="mt-3 block text-xs font-bold text-slate-700">Transaction PIN</label>
-                    <input id="rentalCancelPin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" class="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-center text-lg tracking-[0.7em] outline-none focus:border-red-400 focus:ring-4 focus:ring-red-100">
-                    <div class="mt-3 grid grid-cols-2 gap-2"><button type="button" id="keepRentalButton" class="rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold text-slate-700">Keep rental</button><button type="button" id="confirmRentalCancelButton" class="rounded-xl bg-red-700 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-40" disabled>Confirm cancel</button></div>
-                </div>
-            </div>` : ''}
-
-            ${rental.status === 'active_received' ? `<div class="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-5 text-slate-600">This number has received SMS and is no longer eligible for cancellation.</div>` : ''}
-
-            <section class="mt-5">
-                <div class="mb-3 flex items-end justify-between gap-3"><div><h3 class="text-base font-bold text-slate-900">Incoming messages</h3><p class="mt-1 text-xs text-slate-500">Latest SMS received on this number</p></div><button id="rentalRefreshMessages" type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">Refresh</button></div>
-                <div id="rentalMessages" class="min-h-24 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3"><p class="py-5 text-center text-sm text-slate-500">Loading messages…</p></div>
-                <div class="mt-3 flex items-center justify-between"><button id="rentalPrevPage" type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 disabled:opacity-40">Previous</button><span id="rentalPageLabel" class="text-xs text-slate-500"></span><button id="rentalNextPage" type="button" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 disabled:opacity-40">Next</button></div>
+        <div class="space-y-5 px-5 py-5 sm:px-6">
+            <div class="grid grid-cols-2 gap-3 border-b border-gray-200 pb-4 text-sm"><div><p class="text-gray-500">Status</p><p class="mt-1 font-semibold text-emerald-800">${rentalEscape(rental.status)}</p></div><div><p class="text-gray-500">Rental term</p><p class="mt-1 font-semibold text-gray-900">${rentalEscape(rental.months)} month(s)</p></div><div><p class="text-gray-500">Expires</p><p class="mt-1 font-semibold text-gray-900">${rentalEscape(expiry)}</p></div><div><p class="text-gray-500">Renew by</p><p class="mt-1 font-semibold text-gray-900">${rental.keep_at ? rentalEscape(keepAtDate.toLocaleString()) : 'Unavailable'}</p></div></div>
+            <section>
+                <div class="mb-3 flex items-center justify-between gap-3"><div><h3 class="font-bold text-gray-900">Incoming messages</h3><p class="text-xs text-gray-500">Messages received on this number</p></div><button id="rentalRefreshMessages" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Refresh</button></div>
+                <div id="rentalMessages" class="max-h-64 space-y-3 overflow-y-auto border-y border-gray-200 py-3"><p class="text-sm text-gray-500">Loading messages…</p></div>
+                <div class="mt-3 flex items-center justify-between"><button id="rentalPrevPage" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 disabled:opacity-40">Previous</button><span id="rentalPageLabel" class="text-xs text-gray-500"></span><button id="rentalNextPage" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 disabled:opacity-40">Next</button></div>
             </section>
-
-            <form id="rentalRemarkForm" class="mt-5 border-t border-slate-100 pt-4">
-                <label for="rentalRemark" class="block text-sm font-bold text-slate-800">Private note</label>
-                <div class="mt-2 flex gap-2"><input id="rentalRemark" maxlength="200" value="${rentalEscape(rental.remark || '')}" placeholder="For example, WhatsApp account" class="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none focus:ring-4 focus:ring-emerald-100"><button class="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white">Save</button></div>
-                <p id="rentalRemarkStatus" class="mt-2 hidden text-xs"></p>
-            </form>
-
-            ${canRenew ? `<form id="rentalRenewForm" class="mt-5 border-t border-slate-100 pt-4"><h3 class="font-bold text-slate-900">Renew this number</h3><p class="mt-1 text-xs leading-5 text-slate-500">Renewal must complete before the reservation deadline.</p><div class="mt-3 grid grid-cols-2 gap-2"><input id="rentalRenewMonths" type="number" inputmode="numeric" min="1" max="120" value="1" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm"><input id="rentalRenewPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Transaction PIN" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm"></div><p class="mt-3 text-sm font-bold text-slate-900">Estimated total: <span id="rentalRenewTotal">₦${Number(rental.monthly_price || 0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></p><button id="rentalRenewButton" class="mt-3 w-full rounded-xl bg-emerald-800 px-4 py-3 text-sm font-bold text-white">Renew number</button><p id="rentalRenewStatus" class="mt-2 hidden text-sm" role="status"></p></form>` : ''}
+            <form id="rentalRemarkForm" class="border-t border-gray-200 pt-4"><label for="rentalRemark" class="block text-sm font-semibold text-gray-800">Private note</label><div class="mt-2 flex gap-2"><input id="rentalRemark" maxlength="200" value="${rentalEscape(rental.remark || '')}" placeholder="For example, personal account" class="min-w-0 flex-1 border border-gray-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none"><button class="bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black">Save</button></div><p id="rentalRemarkStatus" class="mt-2 hidden text-xs"></p></form>
+            ${canRenew ? `<form id="rentalRenewForm" class="border-t border-gray-200 pt-4"><h3 class="font-bold text-gray-900">Renew this number</h3><p class="mt-1 text-xs leading-5 text-gray-500">Renewal must complete before the provider reservation deadline above.</p><div class="mt-3 grid grid-cols-2 gap-2"><input id="rentalRenewMonths" type="number" inputmode="numeric" min="1" max="120" value="1" class="border border-gray-300 px-3 py-2 text-sm"><input id="rentalRenewPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Transaction PIN" class="border border-gray-300 px-3 py-2 text-sm"></div><p class="mt-2 text-sm font-semibold text-gray-900">Estimated total: <span id="rentalRenewTotal">₦${Number(rental.monthly_price || 0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></p><button id="rentalRenewButton" class="mt-2 w-full bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900">Renew number</button><p id="rentalRenewStatus" class="mt-2 hidden text-sm" role="status"></p></form>` : ''}
+            <p class="text-xs leading-5 text-gray-500">SMS is received and displayed here. SMS-Bus does not document outbound messaging through this rental API.</p>
         </div>`;
 
     rentalMessagePage = 1;
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     loadRentalMessages(rental, 1);
-
     document.getElementById('rentalRefreshMessages').addEventListener('click', () => loadRentalMessages(rental, rentalMessagePage));
     document.getElementById('rentalPrevPage').addEventListener('click', () => loadRentalMessages(rental, Math.max(1, rentalMessagePage - 1)));
     document.getElementById('rentalNextPage').addEventListener('click', () => loadRentalMessages(rental, rentalMessagePage + 1));
     document.getElementById('rentalRemarkForm').addEventListener('submit', event => saveRentalRemark(event, rental));
     document.getElementById('rentalRenewForm')?.addEventListener('submit', event => renewRental(event, rental));
-
-    if (canCancel) {
-        startRentalCancelCountdown(cancelDeadline);
-        document.getElementById('openRentalCancelButton').addEventListener('click', () => openRentalCancelConfirm(rental));
-    }
-}
-
-let rentalCancelInterval = null;
-
-function startRentalCancelCountdown(deadline) {
-    if (rentalCancelInterval) clearInterval(rentalCancelInterval);
-    const render = () => {
-        const element = document.getElementById('rentalCancelCountdown');
-        if (!element) return;
-        const remaining = deadline.getTime() - Date.now();
-        if (remaining <= 0) {
-            clearInterval(rentalCancelInterval);
-            element.innerHTML = 'The 20-minute cancellation window has <strong class="text-white">ended</strong>';
-            const button = document.getElementById('openRentalCancelButton');
-            if (button) button.closest('.rounded-2xl')?.remove();
-            return;
-        }
-        const minutes = Math.floor(remaining / 60000);
-        const seconds = Math.floor((remaining % 60000) / 1000);
-        element.innerHTML = `Cancellation window closes in <strong class="text-white">${minutes}:${String(seconds).padStart(2, '0')}</strong>`;
-    };
-    render();
-    rentalCancelInterval = setInterval(render, 1000);
-}
-
-function openRentalCancelConfirm(rental) {
-    const button = document.getElementById('openRentalCancelButton');
-    const panel = document.getElementById('rentalCancelConfirmPanel');
-    if (!panel) return;
-    button?.classList.add('hidden');
-    panel.classList.remove('hidden');
-
-    const pin = document.getElementById('rentalCancelPin');
-    const confirmButton = document.getElementById('confirmRentalCancelButton');
-    pin.focus();
-    pin.addEventListener('input', () => {
-        pin.value = pin.value.replace(/[^0-9]/g, '').slice(0, 4);
-        confirmButton.disabled = pin.value.length !== 4;
+    document.getElementById('rentalRenewMonths')?.addEventListener('input', event => {
+        const total = Number(rental.monthly_price || 0) * Number(event.target.value || 1);
+        document.getElementById('rentalRenewTotal').textContent = '₦' + total.toLocaleString('en-NG', {minimumFractionDigits:2, maximumFractionDigits:2});
     });
-    document.getElementById('keepRentalButton').addEventListener('click', () => {
-        panel.classList.add('hidden');
-        button?.classList.remove('hidden');
-        pin.value = '';
-        confirmButton.disabled = true;
-    });
-    confirmButton.addEventListener('click', () => cancelRental(rental, pin.value));
 }
 
-async function cancelRental(rental, pin) {
-    const button = document.getElementById('confirmRentalCancelButton');
-    const status = document.getElementById('rentalCancelStatus');
-    if (button) { button.disabled = true; button.textContent = 'Cancelling…'; }
+function closeRentalModal() {
+    const modal = document.getElementById('rentalModal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
 
+async function loadRentalMessages(rental, page) {
+    const container = document.getElementById('rentalMessages');
+    if (!container) return;
+    container.innerHTML = '<p class="text-sm text-gray-500">Loading messages…</p>';
     try {
-        const response = await fetch(rental.cancel_url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
-            body: JSON.stringify({ pin })
-        });
+        const response = await fetch(`${rental.messages_url}?page=${page}`, {headers:{'Accept':'application/json'}});
         const result = await response.json();
-        if (!response.ok || !result.success) throw new Error(result.message || 'Cancellation failed. No refund was made.');
-        if (status) {
-            status.classList.remove('hidden');
-            status.className = 'mt-3 rounded-xl bg-emerald-100 px-3 py-2 text-sm text-emerald-800';
-            status.textContent = result.message || 'Rental cancelled and refunded.';
-        }
-        showToast(result.message || 'Rental cancelled and refunded.', 'success');
-        setTimeout(() => window.location.reload(), 900);
-    } catch (error) {
-        if (status) {
-            status.classList.remove('hidden');
-            status.className = 'mt-3 rounded-xl bg-red-100 px-3 py-2 text-sm text-red-800';
-            status.textContent = error.message || 'Cancellation failed. No refund was made.';
-        }
-        if (button) { button.disabled = false; button.textContent = 'Confirm cancel'; }
-    }
-}
-
-/* ─── Rental messages ──────────────────────────────────────────────────────── */
-function loadRentalMessages(rental, page = 1) {
-    const messagesEl = document.getElementById('rentalMessages');
-    if (!messagesEl) return;
-    messagesEl.innerHTML = '<p class="py-5 text-center text-sm text-slate-500">Loading messages…</p>';
-
-    const separator = rental.messages_url.includes('?') ? '&' : '?';
-    fetch(`${rental.messages_url}${separator}page=${encodeURIComponent(page)}`, {
-        method: 'GET',
-        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content }
-    })
-    .then(response => response.json())
-    .then(payload => {
-        if (!payload.success) throw new Error(payload.message || 'Failed to load messages');
-        const data = payload.data || {};
-        const messages = Array.isArray(data.list) ? data.list : [];
-        rentalMessagePage = Number(data.page_num || page);
-        const totalPages = Math.max(1, Number(data.total_page || 1));
-
-        if (messages.length) {
-            rental.status = 'active_received';
-            const cancelArea = document.querySelector('#rentalCancelStatus')?.closest('.rounded-2xl');
-            cancelArea?.remove();
-        }
-
-        messagesEl.innerHTML = messages.length === 0
-            ? '<p class="py-5 text-center text-sm text-slate-500">No messages yet</p>'
-            : messages.map(message => `
-                <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <p class="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">${rentalEscape(message.content)}</p>
-                    <p class="mt-2 text-xs text-slate-500">${rentalEscape(message.receive_at ? new Date(message.receive_at).toLocaleString() : 'Received time unavailable')}</p>
-                </article>
-            `).join('');
-
+        if (!response.ok || !result.success) throw new Error(result.message || 'Unable to load messages.');
+        const payload = result.data || {};
+        const messages = Array.isArray(payload.list) ? payload.list : [];
+        rentalMessagePage = Number(payload.page_num || page);
+        const totalPages = Math.max(1, Number(payload.total_page || 1));
+        container.innerHTML = messages.length ? messages.map(message => `<article class="border-b border-gray-100 py-3 last:border-0"><p class="whitespace-pre-wrap break-words text-sm text-gray-900">${rentalEscape(message.content)}</p><p class="mt-2 text-xs text-gray-400">${rentalEscape(message.receive_at ? new Date(message.receive_at).toLocaleString() : '')}</p></article>`).join('') : '<p class="py-4 text-center text-sm text-gray-500">No messages received yet.</p>';
         document.getElementById('rentalPageLabel').textContent = `Page ${rentalMessagePage} of ${totalPages}`;
         document.getElementById('rentalPrevPage').disabled = rentalMessagePage <= 1;
         document.getElementById('rentalNextPage').disabled = rentalMessagePage >= totalPages;
-    })
-    .catch(error => {
-        messagesEl.innerHTML = `<p class="py-5 text-center text-sm text-red-600">${rentalEscape(error.message || 'Failed to load messages')}</p>`;
-    });
+    } catch (error) {
+        container.innerHTML = `<p class="py-3 text-sm text-red-700">${rentalEscape(error.message || 'Unable to load messages.')}</p>`;
+    }
 }
 
-function saveRentalRemark(event, rental) {
+async function saveRentalRemark(event, rental) {
     event.preventDefault();
-    const remark = (document.getElementById('rentalRemark')?.value || '').trim();
-    const statusEl = document.getElementById('rentalRemarkStatus');
-    if (statusEl) {
-        statusEl.classList.add('hidden');
-        statusEl.textContent = '';
+    const status = document.getElementById('rentalRemarkStatus');
+    status.textContent = 'Saving…';
+    status.className = 'mt-2 text-xs text-gray-500';
+    try {
+        const response = await fetch(rental.remark_url, {method:'PUT',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},body:JSON.stringify({remark:document.getElementById('rentalRemark').value})});
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Unable to save note.');
+        rental.remark = document.getElementById('rentalRemark').value;
+        status.textContent = 'Note saved.';
+        status.className = 'mt-2 text-xs text-emerald-700';
+    } catch (error) {
+        status.textContent = error.message || 'Unable to save note.';
+        status.className = 'mt-2 text-xs text-red-700';
     }
-
-    if (remark.length === 0) {
-        showToast('Remark cannot be empty', 'error');
-        return;
-    }
-
-    fetch(rental.remark_url, {
-        method: 'PUT',
-        headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-        },
-        body: JSON.stringify({ remark }),
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            rental.remark = remark;
-            showToast('Remark saved', 'success');
-            if (statusEl) {
-                statusEl.classList.remove('hidden');
-                statusEl.textContent = 'Remark saved';
-                setTimeout(() => { statusEl.classList.add('hidden'); statusEl.textContent = ''; }, 3000);
-            }
-        } else {
-            throw new Error(data.message || 'Failed to save remark');
-        }
-    })
-    .catch(error => {
-        console.error(error);
-        if (statusEl) {
-            statusEl.classList.remove('hidden');
-            statusEl.textContent = error.message;
-        }
-    });
 }
 
-function renewRental(event, rental) {
+async function renewRental(event, rental) {
     event.preventDefault();
-    const months = Number(document.getElementById('rentalRenewMonths')?.value || 0);
-    const pin = document.getElementById('rentalRenewPin')?.value || '';
-    const statusEl = document.getElementById('rentalRenewStatus');
-    if (statusEl) {
-        statusEl.classList.add('hidden');
-        statusEl.textContent = '';
+    const button = document.getElementById('rentalRenewButton');
+    const status = document.getElementById('rentalRenewStatus');
+    button.disabled = true;
+    button.textContent = 'Processing…';
+    status.classList.remove('hidden');
+    status.textContent = 'Confirming renewal with SMS-Bus.';
+    status.className = 'mt-2 text-sm text-gray-500';
+    try {
+        const response = await fetch(rental.renew_url, {method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},body:JSON.stringify({months:Number(document.getElementById('rentalRenewMonths').value),pin:document.getElementById('rentalRenewPin').value})});
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Renewal failed.');
+        status.textContent = 'Renewed successfully. Reloading rental details…';
+        status.className = 'mt-2 text-sm text-emerald-700';
+        setTimeout(() => window.location.reload(), 700);
+    } catch (error) {
+        status.textContent = error.message || 'Renewal failed.';
+        status.className = 'mt-2 text-sm text-red-700';
+        button.disabled = false;
+        button.textContent = 'Renew number';
     }
+}
 
-    if (!months || !pin) {
-        showToast('Please fill in all fields', 'error');
-        return;
-    }
-
-    if (!Number.isInteger(months) || months < 1 || months > 120 || !/^\d{4}$/.test(pin)) {
-        showToast('Enter a valid period and 4-digit PIN', 'error');
-        if (statusEl) {
-            statusEl.classList.remove('hidden');
-            statusEl.textContent = 'Enter a valid period and 4-digit PIN';
-        }
-        return;
-    }
-
-    fetch(rental.renew_url, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-        },
-        body: JSON.stringify({ months, pin }),
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            showToast('Renewal successful', 'success');
-            setTimeout(() => window.location.reload(), 900);
-        } else {
-            throw new Error(data.message || 'Failed to renew rental');
-        }
-    })
-    .catch(error => {
-        console.error(error);
-        if (statusEl) {
-            statusEl.classList.remove('hidden');
-            statusEl.textContent = error.message;
-        }
-    });
+function showToast(message, type = 'success') {
+    const toast = document.createElement('div');
+    toast.className = `fixed bottom-4 right-4 ${type === 'success' ? 'bg-green-600' : 'bg-red-600'} text-white px-4 py-2 rounded-lg shadow-lg z-50 animate-slide-in text-sm`;
+    toast.textContent = message;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+        toast.classList.add('animate-slide-out');
+        setTimeout(() => toast.remove(), 300);
+    }, 3000);
 }
 </script>
 
