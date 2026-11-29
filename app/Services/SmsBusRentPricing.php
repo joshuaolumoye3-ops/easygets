@@ -48,7 +48,6 @@ class SmsBusRentPricing
                 ['provider_id' => $provider->id, 'product_code' => self::RATE_PRODUCT_CODE],
                 [
                     'name' => 'SMS-Bus Rental USD to NGN Rate',
-                    'category' => 'RENTAL_SETTING',
                     'api_price' => 1,
                     'client_price' => $exchangeRate,
                     'is_active' => true,
@@ -59,7 +58,6 @@ class SmsBusRentPricing
                 ['provider_id' => $provider->id, 'product_code' => self::MARKUP_PRODUCT_CODE],
                 [
                     'name' => 'SMS-Bus Rental Markup Percentage',
-                    'category' => 'RENTAL_SETTING',
                     'api_price' => 0,
                     'client_price' => $markupPercent,
                     'is_active' => true,
