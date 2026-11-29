@@ -12,67 +12,50 @@ use App\Helpers\DemmyPayHelper;
 use App\Helpers\PinHelper;
 use App\Models\Product;
 use App\Models\Provider;
+use App\Services\FlutterwaveDataCatalog;
+use App\Services\FlutterwaveDataPurchaseService;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class DataController extends Controller
 {
-public function showData()
+public function showData(FlutterwaveDataCatalog $catalog)
 {
-    $provider = Provider::with('products')
-        ->where('api_identifier', 'demmyglobal')
-        ->first();
-    
-    if (!$provider) {
-        return response()->json(['error' => 'Provider not found'], 404);
-    }
-
+    $catalogResult = $catalog->plans();
+    $provider = Provider::where('api_identifier', 'flutterwave-data')->first();
+    $products = $provider
+        ? Product::where('provider_id', $provider->id)->where('is_active', true)->get()->keyBy('product_code')
+        : collect();
     $structured = [];
 
-    foreach ($provider->products as $product) {
-        // Detect network name from product name
-        $network = null;
-        if (stripos($product->name, 'MTN') !== false) {
-            $network = 'MTN';
-            $id = '01';
-        } elseif (stripos($product->name, 'GLO') !== false) {
-            $network = 'Glo';
-            $id = '02';
-        } elseif (stripos($product->name, 'Airtel') !== false) {
-            $network = 'Airtel';
-            $id = '03';
-        } elseif (stripos($product->name, '9mobile') !== false || stripos($product->name, 'Etisalat') !== false) {
-            $network = 'm_9mobile';
-            $id = '04';
-        }
-        
-        if ($network) {
-            if (!isset($structured[$network])) {
-                $structured[$network] = [
-                    [
-                        'ID' => $id,
-                        'PRODUCT' => []
-                    ]
-                ];
+    if ($catalogResult['ok']) {
+        $networkIds = ['mtn' => '01', 'glo' => '02', 'airtel' => '03', '9mobile' => '04'];
+        foreach ($catalogResult['plans'] as $plan) {
+            $product = $products->get($plan['product_code']);
+            if (!$product || (float) $product->client_price <= 0) {
+                continue;
             }
 
-            // Detect plan type
-            $type = $this->detectPlanType($product->name);
-
+            $network = $plan['network'] === '9mobile' ? 'm_9mobile' : ucfirst($plan['network']);
+            $networkKey = $plan['network'];
+            $structured[$network] ??= [[
+                'ID' => $networkIds[$networkKey],
+                'PRODUCT' => [],
+            ]];
             $structured[$network][0]['PRODUCT'][] = [
-                'PRODUCT_SNO'   => $product->product_sno,
-                'PRODUCT_CODE'  => $product->product_code,
-                'PRODUCT_ID'    => $product->product_id,
-                'PRODUCT_NAME'  => $product->name,
-                'PRODUCT_AMOUNT'=> $product->client_price,
-                'PRODUCT_TYPE'  => $type,
+                'PRODUCT_CODE' => $plan['product_code'],
+                'PRODUCT_NAME' => $plan['name'],
+                'PRODUCT_AMOUNT' => (float) $product->client_price,
+                'PRODUCT_TYPE' => $plan['plan_type'],
             ];
         }
     }
+
     $plans = $structured;
     $wallet = Wallet::where('user_id', auth()->id())->first();
+    $catalogUnavailable = !$catalogResult['ok'];
 
-    return view('users.data', compact('plans', 'wallet'));
+    return view('users.data', compact('plans', 'wallet', 'catalogUnavailable'));
 }
 
 /**
@@ -120,7 +103,55 @@ private function detectPlanType($productName)
         return $networkIds[$network] ?? '00';
     }
 
-    public function purchase(Request $request)
+    public function purchase(Request $request, FlutterwaveDataPurchaseService $purchases)
+    {
+        $validated = $request->validate([
+            'network' => ['required', 'string', 'in:mtn,glo,airtel,9mobile'],
+            'data_plan' => ['required', 'string', 'max:70', 'regex:/^BIL[0-9]+_[A-Za-z0-9_-]+$/'],
+            'recipient' => ['required', 'string', 'regex:/^(?:0[789][01][0-9]{8}|\+?234[789][01][0-9]{8})$/'],
+            'pin' => ['required', 'digits:4'],
+            'client_token' => ['required', 'uuid'],
+            'use_referral_balance' => ['sometimes', 'boolean'],
+        ]);
+
+        try {
+            PinHelper::verifyPin($validated['pin']);
+        } catch (ValidationException $exception) {
+            return response()->json([
+                'success' => false,
+                'title' => 'Invalid PIN',
+                'message' => $exception->validator->errors()->first('pin') ?? 'Invalid PIN. Please try again.',
+                'error_type' => 'validation',
+            ], 422);
+        }
+
+        $result = $purchases->purchase(
+            $request->user(),
+            $validated['network'],
+            $validated['data_plan'],
+            $validated['recipient'],
+            (bool) ($validated['use_referral_balance'] ?? false),
+            $validated['client_token']
+        );
+
+        return response()->json($result, $result['http']);
+    }
+
+    public function purchaseStatus(Request $request, string $reference, FlutterwaveDataPurchaseService $purchases)
+    {
+        if (!preg_match('/^DATA_' . (int) $request->user()->id . '_[a-f0-9]{32}$/D', $reference)) {
+            return response()->json([
+                'success' => false,
+                'status' => 'not_found',
+                'message' => 'Data purchase was not found.',
+            ], 404);
+        }
+
+        $result = $purchases->sync($request->user(), $reference);
+        return response()->json($result, $result['http']);
+    }
+
+    private function purchaseDemmyLegacy(Request $request)
     {
         $validated = $request->validate([
             'network'              => 'required|string|in:mtn,glo,airtel,9mobile,MTN,GLO,AIRTEL,9MOBILE',

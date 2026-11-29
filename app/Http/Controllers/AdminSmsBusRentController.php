@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\SmsBusRental;
+use App\Models\AdminTransaction;
 use App\Models\Transaction;
 use App\Services\SmsBusRentPricing;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class AdminSmsBusRentController extends Controller
 {
@@ -106,13 +107,18 @@ class AdminSmsBusRentController extends Controller
         $before = $pricing->settings();
         $pricing->saveSettings((float) $data['exchange_rate'], (float) $data['markup_percent']);
 
-        Log::notice('SMS-Bus rental pricing settings updated', [
-            'admin_id' => $request->user('admins')?->id,
-            'before' => $before,
-            'after' => [
-                'exchange_rate' => (float) $data['exchange_rate'],
-                'markup_percent' => (float) $data['markup_percent'],
-            ],
+        AdminTransaction::create([
+            'admin_id' => $request->user('admins')->id,
+            'action' => 'UPDATE_SMSBUS_RENTAL_PRICING',
+            'amount' => 0,
+            'description' => json_encode([
+                'before' => $before,
+                'after' => [
+                    'exchange_rate' => (float) $data['exchange_rate'],
+                    'markup_percent' => (float) $data['markup_percent'],
+                ],
+            ], JSON_THROW_ON_ERROR),
+            'reference' => 'SMSBUS_PRICE_' . Str::upper(Str::random(12)),
         ]);
 
         return redirect()->route('admin.smsbus-rentals.index')

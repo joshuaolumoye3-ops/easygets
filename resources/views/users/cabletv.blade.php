@@ -185,9 +185,11 @@
 document.getElementById('verifySmartcardBtn').addEventListener('click', async () => {
   const network = document.getElementById('networkInput').value.trim();
   const smartcardNumber = document.getElementById('smartcardNumber').value.trim();
+  const packageCode = document.getElementById('packageInput').value.trim();
 
   if (!network) return showModal('Error', 'Please select a service provider first.', 'text-red-600');
   if (!smartcardNumber) return showModal('Error', 'Please enter your Smartcard/IUC Number.', 'text-red-600');
+  if (!packageCode) return showModal('Error', 'Please select a cable package first.', 'text-red-600');
 
   // Show loading animation
   toggleLoading(true);
@@ -200,7 +202,8 @@ document.getElementById('verifySmartcardBtn').addEventListener('click', async ()
         'X-CSRF-TOKEN': "{{ csrf_token() }}"
       },
       body: JSON.stringify({
-        cableTV: network,
+        network: network,
+        package: packageCode,
         smartCardNo: smartcardNumber
       })
     });
@@ -374,6 +377,16 @@ function toggleLoading(show) {
 </script>
 <script>
 const walletBalance = {{ $wallet->balance ?? 0 }}; // Pass user's wallet balance from controller
+let cableClientToken = '';
+
+function createCableClientToken() {
+    if (cableClientToken) return cableClientToken;
+    cableClientToken = crypto.randomUUID
+        ? crypto.randomUUID()
+        : ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+            (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+    return cableClientToken;
+}
 
 document.getElementById('payNowBtn').addEventListener('click', () => {
     // Gather selected details and validate
@@ -499,6 +512,8 @@ document.getElementById('confirmPinBtn').addEventListener('click', async (e) => 
     formData.append('amount', document.getElementById('amount').value);
     formData.append('phoneNumber', document.getElementById('phoneNumber').value);
     formData.append('pin', pin);
+    formData.append('client_token', createCableClientToken());
+    formData.append('use_referral_balance', '0');
 
     try {
         const response = await fetch("{{ route('cabletv.purchase') }}", {
@@ -513,11 +528,44 @@ document.getElementById('confirmPinBtn').addEventListener('click', async (e) => 
 
         const result = await response.json();
 
-        if (response.ok && result.status) {
-            // Hide PIN modal
+        if (response.ok && result.status_code === 'processing' && result.data?.status_url) {
             document.getElementById('pinModal').classList.add('hidden');
-            
-            // Show success partial with cable TV-specific data
+            const statusUrl = result.data.status_url;
+            for (let attempt = 0; attempt < 12; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 2500));
+                try {
+                    const statusResponse = await fetch(statusUrl, {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        cache: 'no-store',
+                    });
+                    const statusResult = await statusResponse.json();
+                    if (statusResult.status_code === 'success') {
+                        cableClientToken = '';
+                        await showSuccessPartial({
+                            title: 'Cable TV Purchase Successful!',
+                            message: statusResult.message || 'Your cable TV subscription was purchased successfully.',
+                            details: {
+                                'Transaction Reference': statusResult.data?.transaction_reference || 'N/A',
+                                'Package': statusResult.data?.package_name || document.getElementById('openPackage').textContent,
+                                'Smartcard/IUC Number': statusResult.data?.smartcard || document.getElementById('smartcardNumber').value,
+                                'Amount': statusResult.data?.formatted_amount || 'N/A',
+                            },
+                        });
+                        break;
+                    }
+                    if (statusResult.status_code === 'failed') {
+                        cableClientToken = '';
+                        document.getElementById('pinModalError').textContent = statusResult.message || 'Cable TV purchase failed.';
+                        document.getElementById('pinModalError').classList.remove('hidden');
+                        break;
+                    }
+                } catch (statusError) {
+                    console.warn('Cable purchase status check failed:', statusError);
+                }
+            }
+        } else if (response.ok && result.status) {
+            // Existing success handling
+            cableClientToken = '';
             await showSuccessPartial({
                 title: 'Cable TV Purchase Successful!',
                 message: result.message || 'Your cable TV subscription has been purchased successfully!',
@@ -537,6 +585,7 @@ document.getElementById('confirmPinBtn').addEventListener('click', async (e) => 
             // Reset form
             resetForm();
         } else {
+            if (result.status_code === 'failed') cableClientToken = '';
             // Handle different types of errors
             let errorMessage = result.message || 'Payment failed. Please try again.';
             

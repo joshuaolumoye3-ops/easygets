@@ -15,10 +15,12 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use App\Services\FlutterwaveCableCatalog;
+use App\Services\FlutterwaveCablePurchaseService;
 
 class CableController extends Controller
 {
-    public function showCableTV()
+    private function showCableTVLegacy()
     {
         $providerId = 3; // Cable TV provider
 
@@ -86,7 +88,7 @@ class CableController extends Controller
      * {"customer_name": "INVALID_SMARTCARDNO"} on failure — there is no
      * separate "status"/"message" pair on this endpoint.
      */
-    public function verifySmartcard(Request $request)
+    private function verifySmartcardLegacy(Request $request)
     {
         $request->validate([
             'cableTV'     => 'required|string',
@@ -142,7 +144,7 @@ class CableController extends Controller
         }
     }
 
-    public function purchase(Request $request)
+    private function purchaseLegacy(Request $request)
     {
         $data = $request->isJson() ? $request->json()->all() : $request->all();
 
@@ -363,117 +365,127 @@ class CableController extends Controller
             });
         }
 
-        return response()->json(['status' => 'received'], 200);
+        return response()->json(['status' => 'received', 'processed' => $transaction->status], 200);
     }
 
-    public function jambshow()
+    public function purchase(Request $request, FlutterwaveCablePurchaseService $purchases)
     {
-        $wallet = Wallet::where('user_id', auth()->id())->first();
-        return view('users.jambPin', compact('wallet'));
-    }
-
-    public function jamb(Request $request)
-    {
-        $validExamTypes = ['utme', 'de'];
-
-        $request->validate([
-            'phone_number' => 'required|string|min:11|max:11',
-            'exam_type' => 'sometimes|string|in:' . implode(',', $validExamTypes),
-            'amount' => 'required|numeric|min:1000|max:10000',
-            'pin' => 'required|string'
+        $validated = $request->validate([
+            'network' => ['required', 'string', 'in:dstv,gotv,startimes,showmax'],
+            'package' => ['required', 'string', 'max:70', 'regex:/^BIL[0-9]+_[A-Za-z0-9_-]+$/'],
+            'smartcardNumber' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'phoneNumber' => ['required', 'string', 'regex:/^0\d{10}$/'],
+            'pin' => ['required', 'digits:4'],
+            'client_token' => ['required', 'uuid'],
+            'use_referral_balance' => ['sometimes', 'boolean'],
         ]);
 
         try {
-            PinHelper::verifyPin($request->pin);
-        } catch (ValidationException $e) {
+            PinHelper::verifyPin($validated['pin']);
+        } catch (ValidationException $exception) {
             return response()->json([
                 'status' => false,
-                'message' => $e->validator->errors()->first('pin')
-            ], 400);
+                'success' => false,
+                'status_code' => 'failed',
+                'message' => $exception->validator->errors()->first('pin') ?? 'Invalid PIN.',
+                'error_type' => 'pin_validation',
+            ], 422);
         }
 
-        $phoneNo = $request->input('phone_number');
-        $examType = $request->input('exam_type', 'utme');
-        $amount = $request->input('amount');
-        $requestId = uniqid('jamb_');
-        $callbackUrl = null;
+        $result = $purchases->purchase(
+            $request->user(),
+            $validated['network'],
+            $validated['package'],
+            $validated['smartcardNumber'],
+            $validated['phoneNumber'],
+            (bool) ($validated['use_referral_balance'] ?? false),
+            $validated['client_token']
+        );
 
-        $wallet = Wallet::where('user_id', auth()->id())->lockForUpdate()->first();
+        return response()->json([
+            'status' => $result['success'],
+            'success' => $result['success'],
+            'status_code' => $result['status'],
+            'message' => $result['message'],
+            'data' => $result['data'],
+        ], $result['http']);
+    }
 
-        if (!$wallet || $wallet->balance < $amount) {
+    public function purchaseStatus(Request $request, string $reference, FlutterwaveCablePurchaseService $purchases)
+    {
+        if (!preg_match('/^CABLE_' . (int) $request->user()->id . '_[a-f0-9]{32}$/D', $reference)) {
             return response()->json([
                 'status' => false,
-                'message' => 'Insufficient wallet balance. Your current balance is ₦' . number_format($wallet->balance ?? 0, 2)
-            ], 400);
+                'success' => false,
+                'status_code' => 'not_found',
+                'message' => 'Cable purchase was not found.',
+            ], 404);
         }
 
-        DB::beginTransaction();
+        $result = $purchases->sync($request->user(), $reference);
 
-        try {
-            $response = ClubKonnectHelper::buyJamb(
-                $phoneNo,
-                $examType,
-                $requestId,
-                $callbackUrl
-            );
+        return response()->json([
+            'status' => $result['success'],
+            'success' => $result['success'],
+            'status_code' => $result['status'],
+            'message' => $result['message'],
+            'data' => $result['data'],
+        ], $result['http']);
+    }
 
-            $transaction = Transaction::create([
-                'reference' => $requestId,
-                'user_id' => auth()->id(),
-                'type' => 'jamb',
-                'channel' => 'ClubKonnect',
-                'provider' => 'JAMB',
-                'phone' => $phoneNo,
-                'amount' => $amount,
-                'status' => ($response['statuscode'] === '200') ? 'success' : 'failed',
-                'response' => json_encode($response),
-            ]);
+    public function showCableTV(FlutterwaveCableCatalog $catalog)
+    {
+        $catalogResult = $catalog->plans();
+        $provider = Provider::where('api_identifier', 'flutterwave-cable')->first();
+        $products = $provider
+            ? Product::where('provider_id', $provider->id)->where('is_active', true)->get()->keyBy('product_code')
+            : collect();
 
-            if ($response['statuscode'] === '200') {
-                $wallet->decrement('balance', $amount);
-                DB::commit();
+        $structured = [];
+        if ($catalogResult['ok']) {
+            foreach ($catalogResult['plans'] as $plan) {
+                $product = $products->get($plan['product_code']);
+                if (!$product || (float) $product->client_price <= 0) {
+                    continue;
+                }
 
-                $cardDetails = $response['carddetails'] ?? '';
-                preg_match('/Serial No:(.*?), pin: (.*)/', $cardDetails, $matches);
-                $serial = $matches[1] ?? '';
-                $pin = $matches[2] ?? '';
+                $providerName = match ($plan['provider']) {
+                    'dstv' => 'DStv',
+                    'gotv' => 'GOtv',
+                    'startimes' => 'Startimes',
+                    'showmax' => 'Showmax',
+                    default => ucfirst($plan['provider']),
+                };
 
-                return response()->json([
-                    'status' => true,
-                    'message' => 'JAMB e-PIN purchased successfully and sent to ' . $phoneNo,
-                    'data' => [
-                        'serial' => trim($serial),
-                        'pin' => trim($pin),
-                        'order_id' => $response['orderid'] ?? '',
-                        'phone' => $phoneNo,
-                        'amount' => $amount,
-                        'new_balance' => $wallet->fresh()->balance
-                    ]
-                ]);
-
-            } else {
-                DB::rollBack();
-                $errorMessage = $response['remark'] ?? 'JAMB purchase failed. Please try again.';
-
-                return response()->json([
-                    'status' => false,
-                    'message' => $errorMessage
-                ], 400);
+                $structured[$providerName] ??= [['ID' => $plan['provider'], 'PRODUCT' => []]];
+                $structured[$providerName][0]['PRODUCT'][] = [
+                    'PACKAGE_ID' => $plan['product_code'],
+                    'PACKAGE_NAME' => $plan['name'],
+                    'PACKAGE_AMOUNT' => (float) $product->client_price,
+                ];
             }
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-            Log::error('JAMB Purchase Error: ' . $e->getMessage(), [
-                'user_id' => auth()->id(),
-                'phone' => $phoneNo,
-                'amount' => $amount,
-                'trace' => $e->getTraceAsString()
-            ]);
-
-            return response()->json([
-                'status' => false,
-                'message' => 'Something went wrong. Please try again.'
-            ], 500);
         }
+
+        return view('users.cabletv', [
+            'plans' => $structured,
+            'wallet' => Wallet::where('user_id', auth()->id())->first(),
+            'catalogUnavailable' => !$catalogResult['ok'],
+        ]);
+    }
+
+    public function verifySmartcard(Request $request, FlutterwaveCablePurchaseService $purchases)
+    {
+        $validated = $request->validate([
+            'smartCardNo' => ['required', 'string', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'package' => ['required', 'string', 'max:70', 'regex:/^BIL[0-9]+_[A-Za-z0-9_-]+$/'],
+        ]);
+
+        $result = $purchases->validateCustomer($validated['package'], $validated['smartCardNo']);
+
+        return response()->json([
+            'status' => $result['ok'],
+            'message' => $result['message'],
+            'customer_name' => $result['customer_name'],
+        ], $result['ok'] ? 200 : 422);
     }
 }

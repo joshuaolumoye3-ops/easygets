@@ -170,8 +170,14 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/dashboard', [Controller::class, 'dashboard'])->middleware('check.user.not.blocked')->name('dashboard');
     Route::get('/transactions', [Controller::class, 'transaction'])->middleware('check.user.not.blocked')->name('transaction');
-    Route::post('/data/purchase', [DataController::class, 'purchase'])->middleware('check.user.not.blocked')->name('data.purchase');
-    Route::post('/airtime/recharge', [AirtimeController::class, 'recharge'])->middleware('check.user.not.blocked')->name('airtime.recharge');
+    Route::post('/data/purchase', [DataController::class, 'purchase'])
+        ->middleware(['check.user.not.blocked', 'throttle:5,1'])->name('data.purchase');
+    Route::get('/data/purchases/{reference}/status', [DataController::class, 'purchaseStatus'])
+        ->middleware(['check.user.not.blocked', 'throttle:20,1'])->name('data.purchase.status');
+    Route::post('/airtime/recharge', [AirtimeController::class, 'recharge'])
+        ->middleware(['check.user.not.blocked', 'throttle:5,1'])->name('airtime.recharge');
+    Route::get('/airtime/purchases/{reference}/status', [AirtimeController::class, 'purchaseStatus'])
+        ->middleware(['check.user.not.blocked', 'throttle:20,1'])->name('airtime.purchase.status');
     Route::patch('/update-profile', [RegisterController::class, 'updateProfile'])->middleware('check.user.not.blocked')->name('updateProfile.submit');
 
     Route::get('/history', [HistoryController::class, 'index'])->middleware('check.user.not.blocked')->name('history');
@@ -204,8 +210,12 @@ Route::middleware('auth')->group(function () {
     Route::post('/checkout/{country}/{package}', [EsimController::class, 'store'])->middleware('check.user.not.blocked')->name('checkout.process');
     Route::get('/data', [DataController::class, 'showData'])->middleware('check.user.not.blocked', 'check.service.active:data')->name('data');
     Route::get('/cabletv', [CableController::class, 'showCableTV'])->middleware('check.user.not.blocked', 'check.service.active:cabletv')->name('cabletv');
-    Route::post('/verify-smartcard', [CableController::class, 'verifySmartcard'])->middleware('check.user.not.blocked')->name('verify.smartcard');
-    Route::post('/cabletv/purchase', [CableController::class, 'purchase'])->middleware('check.user.not.blocked')->name('cabletv.purchase');
+    Route::post('/verify-smartcard', [CableController::class, 'verifySmartcard'])
+        ->middleware(['check.user.not.blocked', 'throttle:20,1'])->name('verify.smartcard');
+    Route::post('/cabletv/purchase', [CableController::class, 'purchase'])
+        ->middleware(['check.user.not.blocked', 'throttle:5,1'])->name('cabletv.purchase');
+    Route::get('/cabletv/purchases/{reference}/status', [CableController::class, 'purchaseStatus'])
+        ->middleware(['check.user.not.blocked', 'throttle:20,1'])->name('cabletv.purchase.status');
     Route::post('/wallet/create-account', [WalletController::class, 'createAccount'])->middleware('check.user.not.blocked')->name('wallets.createAccount');
     Route::get('/profile', [Controller::class, 'profile'])->middleware('check.user.not.blocked')->name('profile');
 

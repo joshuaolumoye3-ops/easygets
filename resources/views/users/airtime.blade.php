@@ -54,7 +54,6 @@
                             <path fill-rule="evenodd"
                                   d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
                                   clip-rule="evenodd"/>
-                        </svg>
                     </div>
                 </div>
             </div>
@@ -214,6 +213,16 @@ document.addEventListener('DOMContentLoaded', function () {
     const submitBtn      = document.getElementById('submitBtn');
     const recipientInput = document.getElementById('recipient');
     const amountInput    = document.getElementById('amount');
+    let airtimeClientToken = '';
+
+    function createAirtimeClientToken() {
+        if (airtimeClientToken) return airtimeClientToken;
+        airtimeClientToken = crypto.randomUUID
+            ? crypto.randomUUID()
+            : ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+                (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+        return airtimeClientToken;
+    }
 
     // ── Network modal helpers ─────────────────────────────────────────────────
     function showNetworkModal() {
@@ -415,7 +424,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const formData = new FormData(form);
         formData.append('pin', pin);
-        // use_referral_balance is already appended via the hidden input in the partial
+        formData.append('client_token', createAirtimeClientToken());
 
         try {
             const response = await fetch(form.action, {
@@ -430,7 +439,43 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const result = await response.json();
 
-            if (response.ok && result.success) {
+            if (response.ok && result.status === 'processing' && result.data?.status_url) {
+                document.getElementById('pinModal').classList.add('hidden');
+                const statusUrl = result.data.status_url;
+                for (let attempt = 0; attempt < 12; attempt++) {
+                    await new Promise(resolve => setTimeout(resolve, 2500));
+                    try {
+                        const statusResponse = await fetch(statusUrl, {
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            cache: 'no-store',
+                        });
+                        const statusResult = await statusResponse.json();
+                        if (statusResult.status === 'success') {
+                            airtimeClientToken = '';
+                            await showSuccessPartial({
+                                title: 'Airtime Purchase Successful!',
+                                message: statusResult.message || 'Your airtime recharge was successful.',
+                                details: {
+                                    'Transaction ID': statusResult.data?.transaction_reference || 'N/A',
+                                    'Network': statusResult.data?.network || networkSelect.options[networkSelect.selectedIndex]?.text,
+                                    'Phone Number': statusResult.data?.recipient || recipientInput.value,
+                                    'Amount': statusResult.data?.formatted_amount || 'N/A',
+                                },
+                            });
+                            break;
+                        }
+                        if (statusResult.status === 'failed') {
+                            airtimeClientToken = '';
+                            errorEl.textContent = statusResult.message || 'Airtime purchase failed.';
+                            errorEl.classList.remove('hidden');
+                            break;
+                        }
+                    } catch (statusError) {
+                        console.warn('Airtime status check failed:', statusError);
+                    }
+                }
+            } else if (response.ok && result.success) {
+                airtimeClientToken = '';
                 document.getElementById('pinModal').classList.add('hidden');
 
                 // Build details — include referral breakdown if used
@@ -462,6 +507,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 networkSelect.selectedIndex = 0;
 
             } else {
+                if (result.status === 'failed') airtimeClientToken = '';
                 let errorMessage = result.message || 'Purchase failed. Please try again.';
                 if (result.error_type === 'validation') errorMessage = 'Please check your input and try again.';
                 errorEl.textContent = errorMessage;

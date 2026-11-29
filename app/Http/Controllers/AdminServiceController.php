@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Service;
 use App\Models\Provider;
 use App\Models\Product;
+use App\Services\FlutterwaveDataCatalog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use App\Models\Transaction;
@@ -42,7 +43,26 @@ class AdminServiceController extends Controller
         $products = [];
 
         try {
-            if ($provider->api_identifier === 'demmyglobal') {
+            if ($provider->api_identifier === 'flutterwave-data') {
+                $catalog = app(FlutterwaveDataCatalog::class)->plans();
+                if (!$catalog['ok']) {
+                    return back()->with('error', 'Flutterwave data catalog is temporarily unavailable.');
+                }
+
+                foreach ($catalog['plans'] as $plan) {
+                    $dbProduct = $dbProducts->get($plan['product_code']);
+                    $products[] = (object) [
+                        'id' => $dbProduct->id ?? null,
+                        'product_code' => $plan['product_code'],
+                        'category' => strtoupper($plan['network']),
+                        'name' => $plan['name'],
+                        'api_price' => $plan['api_price'],
+                        'client_price' => $dbProduct->client_price ?? null,
+                        'is_active' => $dbProduct->is_active ?? true,
+                        'updated_at' => $dbProduct->updated_at ?? now(),
+                    ];
+                }
+            } elseif ($provider->api_identifier === 'demmyglobal') {
                 // Handle Data Products (Demmy Global)
                 $response = DemmyPayHelper::getDataProducts();
                 $apiProducts = $response['data'] ?? [];
@@ -726,6 +746,27 @@ class AdminServiceController extends Controller
         ]);
 
         $provider = Provider::findOrFail($providerId);
+
+        if ($provider->api_identifier === 'flutterwave-data') {
+            $plan = app(FlutterwaveDataCatalog::class)->findPlan((string) $request->product_code, true);
+            if (!$plan) {
+                return back()->with('error', 'This Flutterwave data plan is no longer available. Refresh the catalog and try again.');
+            }
+
+            Product::updateOrCreate(
+                ['provider_id' => $provider->id, 'product_code' => $plan['product_code']],
+                [
+                    'product_sno' => $plan['biller_code'],
+                    'product_id' => $plan['item_code'],
+                    'name' => $plan['name'],
+                    'api_price' => $plan['api_price'],
+                    'client_price' => (float) $request->client_price,
+                    'is_active' => true,
+                ]
+            );
+
+            return back()->with('success', 'Flutterwave data plan price saved.');
+        }
 
         $product = Product::updateOrCreate(
             [

@@ -44,6 +44,108 @@ class FlutterwaveClient
         return $this->request('GET', '/transactions/' . (int) $id . '/verify');
     }
 
+    // ── Nigerian bill payments ─────────────────────────────────────────
+
+    public function billCategories(string $country = 'NG'): array
+    {
+        return $this->request('GET', '/top-bill-categories', [
+            'country' => $this->countryCode($country),
+        ]);
+    }
+
+    public function billers(string $category, string $country = 'NG'): array
+    {
+        return $this->request('GET', '/bills/' . $this->billCode($category) . '/billers', [
+            'country' => $this->countryCode($country),
+        ]);
+    }
+
+    public function billItems(string $billerCode): array
+    {
+        return $this->request('GET', '/billers/' . $this->billCode($billerCode) . '/items');
+    }
+
+    public function validateBillCustomer(string $itemCode, string $customer): array
+    {
+        $customer = trim($customer);
+        if ($customer === '' || strlen($customer) > 64 || !preg_match('/^[A-Za-z0-9+._-]+$/D', $customer)) {
+            throw new \InvalidArgumentException('Invalid bill customer identifier.');
+        }
+
+        return $this->request('GET', '/bill-items/' . $this->billCode($itemCode) . '/validate', [
+            'customer' => $customer,
+        ]);
+    }
+
+    /**
+     * Create a bill payment. Data bundles may require `type` to be the exact item name from Flutterwave's catalog.
+     * A successful API envelope only means the request was accepted; callers must check billPaymentStatus().
+     */
+    public function createBillPayment(
+        string $billerCode,
+        string $itemCode,
+        string $customerId,
+        float $amount,
+        string $reference,
+        ?string $type = null,
+        string $country = 'NG'
+    ): array {
+        $customerId = trim($customerId);
+        if ($customerId === '' || strlen($customerId) > 64 || !preg_match('/^[A-Za-z0-9+._-]+$/D', $customerId)) {
+            throw new \InvalidArgumentException('Invalid bill customer identifier.');
+        }
+        if (!is_finite($amount) || $amount <= 0 || round($amount, 2) !== $amount) {
+            throw new \InvalidArgumentException('Bill amount must be a positive amount with at most two decimal places.');
+        }
+        $reference = trim($reference);
+        if (strlen($reference) < 8 || strlen($reference) > 100 || !preg_match('/^[A-Za-z0-9._:-]+$/D', $reference)) {
+            throw new \InvalidArgumentException('Bill payment reference must be 8-100 safe characters.');
+        }
+        if ($type !== null && (trim($type) === '' || strlen($type) > 120)) {
+            throw new \InvalidArgumentException('Invalid bill item type.');
+        }
+
+        $payload = [
+            'country' => $this->countryCode($country),
+            'customer_id' => $customerId,
+            'amount' => $amount,
+            'reference' => $reference,
+        ];
+        if ($type !== null) {
+            $payload['type'] = trim($type);
+        }
+
+        return $this->request(
+            'POST',
+            '/billers/' . $this->billCode($billerCode) . '/items/' . $this->billCode($itemCode) . '/payment',
+            $payload,
+            mutating: true,
+            timeout: 30
+        );
+    }
+
+    public function billPaymentStatus(string $txRef, bool $verbose = true): array
+    {
+        $txRef = trim($txRef);
+        if ($txRef === '' || strlen($txRef) > 100 || !preg_match('/^[A-Za-z0-9._:-]+$/D', $txRef)) {
+            throw new \InvalidArgumentException('Invalid Flutterwave bill transaction reference.');
+        }
+
+        return $this->request('GET', '/bills/' . rawurlencode($txRef), [
+            'verbose' => $verbose ? 1 : 0,
+        ]);
+    }
+
+    public function findBillPaymentsByReference(string $reference): array
+    {
+        $reference = trim($reference);
+        if (strlen($reference) < 8 || strlen($reference) > 100 || !preg_match('/^[A-Za-z0-9._:-]+$/D', $reference)) {
+            throw new \InvalidArgumentException('Invalid bill payment reference.');
+        }
+
+        return $this->request('GET', '/bills/history', ['reference' => $reference]);
+    }
+
     // ── Payouts ──────────────────────────────────────────────────────────
 
     /** @return array<int, array{code:string,name:string}>|null */
@@ -108,6 +210,26 @@ class FlutterwaveClient
     {
         $len = strlen($number);
         return $len <= 4 ? str_repeat('*', $len) : str_repeat('*', $len - 4) . substr($number, -4);
+    }
+
+    private function billCode(string $code): string
+    {
+        $code = trim($code);
+        if ($code === '' || strlen($code) > 32 || !preg_match('/^[A-Za-z0-9_-]+$/D', $code)) {
+            throw new \InvalidArgumentException('Invalid Flutterwave bill code.');
+        }
+
+        return rawurlencode($code);
+    }
+
+    private function countryCode(string $country): string
+    {
+        $country = strtoupper(trim($country));
+        if (!preg_match('/^[A-Z]{2}$/D', $country)) {
+            throw new \InvalidArgumentException('Country must be a two-letter ISO code.');
+        }
+
+        return $country;
     }
 
     private function request(string $method, string $path, array $data = [], bool $mutating = false, int $timeout = 20): array

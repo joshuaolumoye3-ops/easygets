@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use App\Services\FlutterwaveAirtimePurchaseService;
 
 class AirtimeController extends Controller
 {
@@ -22,14 +23,61 @@ class AirtimeController extends Controller
         return view('users.airtime', compact('wallet'));
     }
 
-    public function recharge(Request $request)
+    public function recharge(Request $request, FlutterwaveAirtimePurchaseService $purchases)
     {
         $validated = $request->validate([
-            'amount'               => 'required|numeric|min:50|max:50000',
-            'network'              => 'required|string|in:01,02,03,04',
-            'recipient'            => 'required|string|min:8|max:15',
-            'pin'                  => 'required|string|size:4',
-            'use_referral_balance' => 'sometimes|boolean',
+            'amount' => ['required', 'numeric', 'min:50', 'max:50000'],
+            'network' => ['required', 'string', 'in:01,02,03,04'],
+            'recipient' => ['required', 'string', 'regex:/^(?:0[789][01][0-9]{8}|\+?234[789][01][0-9]{8})$/'],
+            'pin' => ['required', 'digits:4'],
+            'client_token' => ['required', 'uuid'],
+            'use_referral_balance' => ['sometimes', 'boolean'],
+        ]);
+
+        try {
+            PinHelper::verifyPin($validated['pin']);
+        } catch (ValidationException $exception) {
+            return response()->json([
+                'success' => false,
+                'status' => 'failed',
+                'message' => $exception->validator->errors()->first('pin') ?? 'Invalid PIN. Please try again.',
+                'error_type' => 'pin_validation',
+            ], 422);
+        }
+
+        $result = $purchases->purchase(
+            $request->user(),
+            $validated['network'],
+            $validated['recipient'],
+            round((float) $validated['amount'], 2),
+            (bool) ($validated['use_referral_balance'] ?? false),
+            $validated['client_token']
+        );
+
+        return response()->json($result, $result['http']);
+    }
+
+    public function purchaseStatus(Request $request, string $reference, FlutterwaveAirtimePurchaseService $purchases)
+    {
+        if (!preg_match('/^AIRTIME_' . (int) $request->user()->id . '_[a-f0-9]{32}$/D', $reference)) {
+            return response()->json([
+                'success' => false,
+                'status' => 'not_found',
+                'message' => 'Airtime purchase was not found.',
+            ], 404);
+        }
+
+        $result = $purchases->sync($request->user(), $reference);
+        return response()->json($result, $result['http']);
+    }
+
+    private function rechargeOld(Request $request)
+    {
+        $validated = $request->validate([
+            'amount'    => 'required|numeric|min:50|max:50000',
+            'network'   => 'required|string|in:mtn,glo,airtel,9mobile',
+            'recipient' => 'required|string|min:8|max:15',
+            'pin'       => 'required|string|size:4',
         ]);
 
         try {
@@ -37,7 +85,7 @@ class AirtimeController extends Controller
             PinHelper::verifyPin($validated['pin']);
 
             $amount    = (float) $validated['amount'];
-            $network   = $validated['network'];
+            $network   = strtolower($validated['network']);
             $recipient = DemmyPayHelper::normalizeNigerianPhone($validated['recipient']);
             if (!$recipient) {
                 return response()->json([
@@ -46,128 +94,41 @@ class AirtimeController extends Controller
                 ], 400);
             }
 
-            $networkNames = [
-                '01' => 'MTN',
-                '02' => 'Glo',
-                '03' => 'Airtel',
-                '04' => '9mobile',
-            ];
-            $networkName = $networkNames[$network];
-
-            // ── Load user and wallet ──────────────────────────────────────────
-            DB::beginTransaction();
-
-            /** @var User $user */
-            $user   = Auth::user();
-            $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->first();
-
-            if (!$wallet) {
-                DB::rollBack();
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Your wallet could not be accessed. Please contact support.',
-                ], 500);
-            }
-
-            // ── Referral balance split ────────────────────────────────────────
-            $useReferral = !empty($validated['use_referral_balance'])
-                && ReferralBalanceHelper::isEligible($user);
-
-            if ($useReferral) {
-                $split = ReferralBalanceHelper::calculate($user, $wallet, $amount);
-            } else {
-                $split = [
-                    'referral_deduction' => 0,
-                    'wallet_deduction'   => $amount,
-                    'can_proceed'        => true,
-                    'shortfall'          => 0,
-                ];
-            }
-
-            // ── Balance check ─────────────────────────────────────────────────
-            if ((float) $wallet->balance < $split['wallet_deduction']) {
-                DB::rollBack();
-                $shortfall = round($split['wallet_deduction'] - $wallet->balance, 2);
-
-                return response()->json([
-                    'success'    => false,
-                    'message'    => 'Insufficient wallet balance.'
-                        . ($split['referral_deduction'] > 0
-                            ? ' Your referral balance will cover ₦' . number_format($split['referral_deduction'], 2) . ','
-                              . ' but the wallet still needs ₦' . number_format($split['wallet_deduction'], 2) . '.'
-                            : ' Required: ₦' . number_format($amount, 2) . '.')
-                        . ' Shortfall: ₦' . number_format($shortfall, 2) . '. Please fund your wallet.',
-                    'error_type' => 'insufficient_balance',
-                    'details'    => [
-                        'Required'             => '₦' . number_format($amount, 2),
-                        'Covered by referral'  => '₦' . number_format($split['referral_deduction'], 2),
-                        'Required from wallet' => '₦' . number_format($split['wallet_deduction'], 2),
-                        'Wallet balance'       => '₦' . number_format($wallet->balance, 2),
-                        'Shortfall'            => '₦' . number_format($shortfall, 2),
-                    ],
-                ], 400);
-            }
-
-            // ── Generate reference ────────────────────────────────────────────
-            $customerReference = 'airtime_' . strtolower(Str::random(10) . '_' . uniqid());
-
-            // ── Call provider API ─────────────────────────────────────────────
-            $response = DemmyPayHelper::buyAirtime(
-                strtolower($networkName),
-                $amount,
-                $recipient,
-                $customerReference
-            );
+            // ── Legacy provider API call ───────────────────────────────────────
+            $response = DemmyPayHelper::legacyBuyAirtime($network, $amount, $recipient);
 
             $apiSuccess = DemmyPayHelper::isSuccessful($response);
 
             // ── Save transaction record ───────────────────────────────────────
             $transaction = Transaction::create([
-                'reference'          => substr($customerReference, 0, 100),
-                'user_id'            => $user->id,
+                'reference'          => $response['reference'] ?? null,
+                'user_id'            => Auth::id(),
                 'type'               => 'airtime',
-                'channel'            => 'DemmyPay',
-                'provider'           => $networkName,
+                'channel'            => 'Legacy',
+                'provider'           => $network,
                 'phone'              => $recipient,
                 'amount'             => $amount,
                 'status'             => $apiSuccess ? 'success' : 'failed',
-                'response'           => json_encode(array_merge($response, [
-                    'referral_deducted' => $split['referral_deduction'],
-                    'wallet_deducted'   => $split['wallet_deduction'],
-                ])),
+                'response'           => json_encode($response),
             ]);
 
             if ($apiSuccess) {
-                // ── Deduct balances (referral first, then wallet) ─────────────
-                $deducted = ReferralBalanceHelper::apply($user, $wallet, $amount);
+                // ── Deduct from wallet ───────────────────────────────────────────
+                $wallet = Wallet::where('user_id', Auth::id())->first();
+                $wallet->decrement('balance', $amount);
 
                 DB::commit();
 
-                $successMessage = "Your {$networkName} airtime recharge of ₦"
-                    . number_format($amount, 2)
-                    . " to {$recipient} was successful!";
-
-                if ($deducted['referral_deduction'] > 0) {
-                    $successMessage .= ' ₦' . number_format($deducted['referral_deduction'], 2)
-                        . ' was paid from your referral balance.';
-                }
-
                 return response()->json([
                     'success' => true,
-                    'message' => $successMessage,
+                    'message' => 'Airtime recharge successful!',
                     'data'    => [
                         'transaction_reference' => $transaction->reference,
-                        'network'               => $networkName,
-                        'network_code'          => $network,
                         'recipient'             => $recipient,
                         'amount'                => $amount,
                         'formatted_amount'      => '₦' . number_format($amount, 2),
-                        'referral_deducted'     => $deducted['referral_deduction'],
-                        'wallet_deducted'       => $deducted['wallet_deduction'],
-                        'new_balance'           => $wallet->fresh()->balance,
-                        'formatted_balance'     => '₦' . number_format($wallet->fresh()->balance, 2),
-                        'transaction_time'      => now()->format('Y-m-d H:i:s'),
-                        'provider_reference'    => $response['telcoReference'] ?? null,
+                        'new_balance'           => $wallet->balance,
+                        'formatted_balance'     => '₦' . number_format($wallet->balance, 2),
                     ],
                     'transaction_id' => $transaction->id,
                 ]);
@@ -209,7 +170,7 @@ class AirtimeController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
 
-            \Log::error('Airtime purchase error', [
+            \Log::error('Legacy airtime purchase error', [
                 'user_id'   => auth()->id(),
                 'error'     => $e->getMessage(),
                 'file'      => $e->getFile(),

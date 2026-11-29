@@ -1,0 +1,405 @@
+<?php
+
+namespace App\Services;
+
+use App\Helpers\DemmyPayHelper;
+use App\Helpers\ReferralBalanceHelper;
+use App\Models\Product;
+use App\Models\Provider;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Models\Wallet;
+use App\Services\Flutterwave\FlutterwaveClient;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+class FlutterwaveDataPurchaseService
+{
+    public function __construct(
+        private FlutterwaveClient $flutterwave,
+        private FlutterwaveDataCatalog $catalog
+    ) {
+    }
+
+    public function purchase(
+        User $user,
+        string $network,
+        string $productCode,
+        string $phone,
+        bool $useReferral,
+        string $clientToken
+    ): array {
+        $reference = 'DATA_' . $user->id . '_' . str_replace('-', '', $clientToken);
+        $recipient = DemmyPayHelper::normalizeNigerianPhone($phone);
+        if (!$recipient) {
+            return $this->result(false, 'failed', 'Please enter a valid Nigerian phone number.', 422);
+        }
+
+        $provider = Provider::where('api_identifier', 'flutterwave-data')->first();
+        if (!$provider) {
+            return $this->result(false, 'failed', 'The data service is not configured.', 503);
+        }
+
+        $plan = $this->catalog->findPlan($productCode);
+        if (!$plan || $plan['network'] !== strtolower($network)) {
+            return $this->result(false, 'failed', 'The selected data plan is unavailable for that network. Refresh the plans and try again.', 422);
+        }
+
+        try {
+            $reservation = DB::transaction(function () use ($user, $provider, $plan, $recipient, $useReferral, $reference) {
+                $existing = Transaction::where('reference', $reference)
+                    ->where('user_id', $user->id)
+                    ->lockForUpdate()
+                    ->first();
+                if ($existing) {
+                    return ['existing' => $this->existingResult($existing)];
+                }
+
+                $product = Product::where('provider_id', $provider->id)
+                    ->where('product_code', $plan['product_code'])
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$product || (float) $product->client_price <= 0) {
+                    return ['error' => $this->result(false, 'failed', 'This data plan is not currently available for purchase.', 422)];
+                }
+
+                if (abs((float) $product->api_price - (float) $plan['api_price']) >= 0.01) {
+                    return ['error' => $this->result(false, 'failed', 'The price of this data plan has changed. Please refresh the plans and try again.', 409)];
+                }
+
+                $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
+                $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->first();
+                if (!$wallet) {
+                    return ['error' => $this->result(false, 'failed', 'Your wallet could not be accessed. Please contact support.', 500)];
+                }
+
+                $amount = round((float) $product->client_price, 2);
+                $split = $useReferral && $lockedUser && ReferralBalanceHelper::isEligible($lockedUser)
+                    ? ReferralBalanceHelper::calculate($lockedUser, $wallet, $amount)
+                    : [
+                        'referral_deduction' => 0.0,
+                        'wallet_deduction' => $amount,
+                        'can_proceed' => (float) $wallet->balance >= $amount,
+                        'shortfall' => max(0, round($amount - (float) $wallet->balance, 2)),
+                    ];
+
+                if (!$split['can_proceed']) {
+                    return ['error' => $this->result(false, 'failed', 'Your wallet balance is not enough for this purchase.', 422, [
+                        'required_amount' => $amount,
+                        'wallet_balance' => (float) $wallet->balance,
+                        'shortfall' => (float) $split['shortfall'],
+                    ])];
+                }
+
+                $deducted = ReferralBalanceHelper::apply($lockedUser, $wallet, $amount);
+                $transaction = Transaction::create([
+                    'reference' => $reference,
+                    'user_id' => $lockedUser->id,
+                    'type' => 'data',
+                    'channel' => 'Flutterwave',
+                    'provider' => strtoupper($network),
+                    'phone' => $recipient,
+                    'recipient' => $recipient,
+                    'amount' => $amount,
+                    'status' => 'pending',
+                    'description' => 'Flutterwave data purchase: ' . $plan['name'],
+                    'balance_after' => (float) $wallet->fresh()->balance,
+                    'response' => array_merge(
+                        $this->transactionResponse($plan, '', 'submitting', $deducted),
+                        ['recipient' => $recipient, 'network' => strtoupper($network)]
+                    ),
+                ]);
+
+                return ['transaction_id' => $transaction->id];
+            }, 3);
+
+            if (isset($reservation['existing'])) {
+                return $reservation['existing'];
+            }
+            if (isset($reservation['error'])) {
+                return $reservation['error'];
+            }
+
+            $providerResult = $this->flutterwave->createBillPayment(
+                $plan['biller_code'],
+                $plan['item_code'],
+                '+' . $recipient,
+                (float) $plan['api_price'],
+                $reference,
+                $plan['type'],
+                'NG'
+            );
+
+            $providerData = is_array($providerResult['data'] ?? null) ? $providerResult['data'] : [];
+            $providerReference = (string) ($providerData['tx_ref'] ?? '');
+            $this->saveProviderReference($user, $reference, $providerReference, $providerResult);
+
+            $providerStatus = $providerResult['ok']
+                ? $this->statusByMerchantReference($reference)
+                : ($providerResult['ambiguous'] ? 'pending' : 'failed');
+            if ($providerStatus === 'pending' && $providerReference !== '') {
+                $statusResult = $this->flutterwave->billPaymentStatus($providerReference);
+                $providerStatus = $this->statusFrom($statusResult['data'] ?? null);
+            }
+
+            return $this->finalizeReservation($user, $reference, $providerStatus);
+        } catch (QueryException $exception) {
+            if ((string) $exception->getCode() === '23000') {
+                $existing = Transaction::where('reference', $reference)->where('user_id', $user->id)->first();
+                if ($existing) {
+                    return $this->existingResult($existing);
+                }
+            }
+            Log::error('Flutterwave data purchase reservation failed', [
+                'user_id' => $user->id,
+                'reference' => $reference,
+                'error_type' => class_basename($exception),
+            ]);
+
+            return $this->result(false, 'failed', 'We could not start this purchase. Please try again.', 500);
+        } catch (\Throwable $exception) {
+            Log::error('Flutterwave data purchase failed unexpectedly', [
+                'user_id' => $user->id,
+                'reference' => $reference,
+                'error_type' => class_basename($exception),
+            ]);
+
+            return $this->result(false, 'failed', 'We could not confirm this purchase. Please check its status before trying again.', 500);
+        }
+    }
+
+    public function sync(User $user, string $reference): array
+    {
+        $transaction = Transaction::where('reference', $reference)
+            ->where('user_id', $user->id)
+            ->where('type', 'data')
+            ->where('channel', 'Flutterwave')
+            ->first();
+
+        if (!$transaction) {
+            return $this->result(false, 'not_found', 'Data purchase was not found.', 404);
+        }
+        if ($transaction->status !== 'pending') {
+            return $this->existingResult($transaction);
+        }
+
+        $providerStatus = $this->statusByMerchantReference($reference);
+        if ($providerStatus === 'pending') {
+            $providerTxRef = (string) ($transaction->response['flutterwave_tx_ref'] ?? '');
+            if ($providerTxRef !== '') {
+                $status = $this->flutterwave->billPaymentStatus($providerTxRef);
+                $providerStatus = $this->statusFrom($status['data'] ?? null);
+            }
+        }
+
+        if ($providerStatus === 'pending') {
+            return $this->result(true, 'processing', 'Flutterwave is still processing this data purchase.', 202, [
+                'transaction_reference' => $reference,
+            ]);
+        }
+
+        return $this->finalizeReservation($user, $reference, $providerStatus);
+    }
+
+    private function saveProviderReference(User $user, string $reference, string $providerReference, array $providerResult): void
+    {
+        DB::transaction(function () use ($user, $reference, $providerReference, $providerResult) {
+            $transaction = Transaction::where('reference', $reference)
+                ->where('user_id', $user->id)
+                ->lockForUpdate()
+                ->first();
+            if (!$transaction || $transaction->status !== 'pending') {
+                return;
+            }
+
+            $response = $transaction->response ?? [];
+            $transaction->forceFill([
+                'response' => array_merge($response, [
+                    'flutterwave_tx_ref' => $providerReference ?: ($response['flutterwave_tx_ref'] ?? null),
+                    'submission_ambiguous' => (bool) ($providerResult['ambiguous'] ?? false),
+                    'provider_http_status' => (int) ($providerResult['http'] ?? 0),
+                ]),
+            ])->save();
+        }, 3);
+    }
+
+    private function finalizeReservation(User $user, string $reference, string $providerStatus): array
+    {
+        return DB::transaction(function () use ($user, $reference, $providerStatus) {
+            $transaction = Transaction::where('reference', $reference)
+                ->where('user_id', $user->id)
+                ->lockForUpdate()
+                ->first();
+            if (!$transaction) {
+                return $this->result(false, 'not_found', 'Data purchase was not found.', 404);
+            }
+            if ($transaction->status !== 'pending') {
+                return $this->existingResult($transaction);
+            }
+
+            $response = $transaction->response ?? [];
+            if ($providerStatus === 'pending') {
+                $response['provider_status'] = 'pending';
+                $transaction->forceFill(['response' => $response])->save();
+                return $this->processingResult($transaction);
+            }
+
+            if ($providerStatus === 'successful') {
+                $response['provider_status'] = 'successful';
+                $response['verified_at'] = now()->toIso8601String();
+                $transaction->forceFill([
+                    'status' => 'success',
+                    'response' => $response,
+                ])->save();
+
+                $wallet = Wallet::where('user_id', $user->id)->first();
+                return $this->result(true, 'success', 'Your data bundle was purchased successfully.', 200, [
+                    'transaction_reference' => $reference,
+                    'transaction_id' => $transaction->id,
+                    'network' => strtoupper((string) ($response['network'] ?? '')),
+                    'recipient' => $response['recipient'] ?? null,
+                    'package_name' => $response['plan_name'] ?? 'Data bundle',
+                    'amount' => (float) $transaction->amount,
+                    'formatted_amount' => '₦' . number_format((float) $transaction->amount, 2),
+                    'referral_deducted' => (float) ($response['referral_deducted'] ?? 0),
+                    'wallet_deducted' => (float) ($response['wallet_deducted'] ?? 0),
+                    'formatted_balance' => $wallet ? '₦' . number_format((float) $wallet->balance, 2) : null,
+                ]);
+            }
+
+            $walletRefund = round((float) ($response['wallet_deducted'] ?? 0), 2);
+            $referralRefund = round((float) ($response['referral_deducted'] ?? 0), 2);
+            $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->first();
+            $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
+            if (!$wallet || !$lockedUser) {
+                return $this->result(false, 'processing', 'Your purchase needs support review before it can be finalized.', 503);
+            }
+
+            if ($walletRefund > 0) {
+                $wallet->increment('balance', $walletRefund);
+            }
+            if ($referralRefund > 0) {
+                $lockedUser->increment('referral_balance', $referralRefund);
+            }
+
+            $response = array_merge($response, [
+                'provider_status' => 'failed',
+                'refunded_at' => now()->toIso8601String(),
+                'wallet_refunded' => $walletRefund,
+                'referral_refunded' => $referralRefund,
+            ]);
+            $transaction->forceFill(['status' => 'failed', 'response' => $response])->save();
+
+            if ($walletRefund > 0) {
+                Transaction::create([
+                    'reference' => 'DATA_REFUND_' . Str::uuid()->toString(),
+                    'user_id' => $user->id,
+                    'type' => 'credit',
+                    'channel' => 'Refund',
+                    'provider' => 'Flutterwave Data',
+                    'amount' => $walletRefund,
+                    'status' => 'success',
+                    'description' => 'Refund for failed Flutterwave data purchase ' . $reference,
+                    'balance_after' => (float) $wallet->fresh()->balance,
+                    'response' => ['original_reference' => $reference],
+                ]);
+            }
+
+            return $this->result(false, 'failed', 'Flutterwave could not complete the data purchase. The deducted amount has been refunded.', 200, [
+                'transaction_reference' => $reference,
+                'wallet_refunded' => $walletRefund,
+                'referral_refunded' => $referralRefund,
+            ]);
+        }, 3);
+    }
+
+    private function statusByMerchantReference(string $reference): string
+    {
+        $history = $this->flutterwave->findBillPaymentsByReference($reference);
+        if (!$history['ok'] || !is_array($history['data'])) {
+            return 'pending';
+        }
+
+        $records = array_is_list($history['data']) ? $history['data'] : [$history['data']];
+        foreach ($records as $record) {
+            if (!is_array($record)) {
+                continue;
+            }
+            $recordReference = (string) ($record['customer_reference'] ?? $record['reference'] ?? '');
+            if (hash_equals($reference, $recordReference)) {
+                return $this->statusFrom($record);
+            }
+        }
+
+        return 'pending';
+    }
+
+    private function statusFrom(mixed $data): string
+    {
+        if (!is_array($data)) {
+            return 'pending';
+        }
+
+        $status = strtolower(trim((string) ($data['status'] ?? '')));
+        if (in_array($status, ['successful', 'success', 'completed'], true)) {
+            return 'successful';
+        }
+        if (in_array($status, ['failed', 'failure', 'reversed'], true)) {
+            return 'failed';
+        }
+
+        return 'pending';
+    }
+
+    private function transactionResponse(array $plan, string $providerTxRef, string $status, array $deducted = []): array
+    {
+        return [
+            'flutterwave_biller_code' => $plan['biller_code'],
+            'flutterwave_item_code' => $plan['item_code'],
+            'flutterwave_tx_ref' => $providerTxRef ?: null,
+            'provider_status' => $status,
+            'plan_name' => $plan['name'],
+            'referral_deducted' => (float) ($deducted['referral_deduction'] ?? 0),
+            'wallet_deducted' => (float) ($deducted['wallet_deduction'] ?? 0),
+        ];
+    }
+
+    private function existingResult(Transaction $transaction): array
+    {
+        if ($transaction->status === 'success') {
+            return $this->result(true, 'success', 'This data purchase has already been completed.', 200, [
+                'transaction_reference' => $transaction->reference,
+                'transaction_id' => $transaction->id,
+            ]);
+        }
+        if ($transaction->status === 'pending') {
+            return $this->result(true, 'processing', 'This purchase is still being confirmed. Do not submit it again.', 202, [
+                'transaction_reference' => $transaction->reference,
+                'status_url' => route('data.purchase.status', ['reference' => $transaction->reference]),
+                'transaction_id' => $transaction->id,
+            ]);
+        }
+
+        return $this->result(false, 'failed', 'This purchase did not complete. Start a new request to try again.', 422, [
+            'transaction_reference' => $transaction->reference,
+        ]);
+    }
+
+    private function result(bool $success, string $status, string $message, int $http, array $data = []): array
+    {
+        return ['success' => $success, 'status' => $status, 'message' => $message, 'http' => $http, 'data' => $data];
+    }
+
+    private function processingResult(Transaction $transaction): array
+    {
+        return $this->result(true, 'processing', 'Flutterwave is still processing this data purchase.', 202, [
+            'transaction_reference' => $transaction->reference,
+            'transaction_id' => $transaction->id,
+            'status_url' => route('data.purchase.status', ['reference' => $transaction->reference]),
+        ]);
+    }
+}

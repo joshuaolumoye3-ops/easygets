@@ -294,6 +294,21 @@ document.addEventListener('DOMContentLoaded', function () {
     const dataPlans     = window.dataPlans || {};
     let selectedNetwork = '';
     let selectedType    = '';
+    let dataClientToken = '';
+
+    function createDataClientToken() {
+        if (dataClientToken) return dataClientToken;
+        if (crypto.randomUUID) {
+            dataClientToken = crypto.randomUUID();
+        } else {
+            const bytes = crypto.getRandomValues(new Uint8Array(16));
+            bytes[6] = (bytes[6] & 0x0f) | 0x40;
+            bytes[8] = (bytes[8] & 0x3f) | 0x80;
+            const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+            dataClientToken = `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+        }
+        return dataClientToken;
+    }
 
     // ── Modal helpers ─────────────────────────────────────────────────────────
     function showModal(modal, content) {
@@ -674,8 +689,7 @@ document.addEventListener('DOMContentLoaded', function () {
         formData.append('recipient',            recipientInput.value);
         formData.append('amount',               amountInput.value);
         formData.append('pin',                  pin);
-        formData.append('use_referral_balance',
-            document.getElementById('useReferralBalanceInput')?.value ?? '0');
+        formData.append('client_token',          createDataClientToken());
 
         try {
             const response = await fetch("{{ route('data.purchase') }}", {
@@ -691,8 +705,44 @@ document.addEventListener('DOMContentLoaded', function () {
             const result = await response.json();
             dataLoadingOverlay.classList.add('hidden');
 
-            if (response.ok && result.success) {
+            if (response.ok && result.status === 'processing' && result.data?.status_url) {
                 dataPinModal.classList.add('hidden');
+                const statusUrl = result.data.status_url;
+                for (let attempt = 0; attempt < 12; attempt++) {
+                    await new Promise(resolve => setTimeout(resolve, 2500));
+                    try {
+                        const statusResponse = await fetch(statusUrl, {
+                            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                            cache: 'no-store',
+                        });
+                        const statusResult = await statusResponse.json();
+                        if (statusResult.status === 'success') {
+                            dataClientToken = '';
+                            showSuccessModal({
+                                title: 'Data Purchase Successful! 🎉',
+                                message: statusResult.message || 'Your data bundle was purchased successfully.',
+                                details: {
+                                    'Transaction ID': statusResult.data?.transaction_reference || 'N/A',
+                                    'Network': statusResult.data?.network || networkInput.value.toUpperCase(),
+                                    'Package': statusResult.data?.package_name || packageSelectDiv.textContent,
+                                    'Phone Number': statusResult.data?.recipient || recipientInput.value,
+                                    'Amount': statusResult.data?.formatted_amount || 'N/A',
+                                },
+                            });
+                            break;
+                        }
+                        if (statusResult.status === 'failed') {
+                            dataClientToken = '';
+                            showDataCustomModal('Data Purchase Failed', statusResult.message || 'The purchase could not be completed.', 'text-red-600');
+                            break;
+                        }
+                    } catch (statusError) {
+                        console.warn('Data purchase status check failed:', statusError);
+                    }
+                }
+            } else if (response.ok && result.success) {
+                dataPinModal.classList.add('hidden');
+                dataClientToken = '';
 
                 const networkDisplay = networkSelect.options[networkSelect.selectedIndex]?.text
                     || networkInput.value.toUpperCase();
@@ -735,6 +785,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 networkSelect.classList.add('text-gray-500');
 
             } else {
+                if (result.status === 'failed') {
+                    dataClientToken = '';
+                }
                 const msg = result.message || 'Data purchase failed. Please try again.';
                 errorEl.textContent = msg;
                 errorEl.classList.remove('hidden');
