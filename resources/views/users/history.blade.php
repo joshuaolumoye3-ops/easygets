@@ -1156,8 +1156,6 @@ function cancelActivation(activationId, btnEl) {
     });
 }
 
-let rentalMessagePage = 1;
-
 function rentalEscape(value) {
     return String(value ?? '').replace(/[
     navigator.clipboard.writeText(text).then(() => {
@@ -1177,6 +1175,8 @@ function closeGiftcardModal() {
     modal.classList.remove('flex');
 }
 
+function openGiftcardModal(id) {
+    const modal = document.getElementById('
 function openGiftcardModal(id) {
     const modal = document.getElementById('giftcardModal');
     const giftcard = giftcardsData[id];
@@ -1500,9 +1500,7 @@ function loadRentalMessages(rental, page = 1) {
 
 function saveRentalRemark(event, rental) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const formData = new FormData(form);
-    const remark = formData.get('rentalRemark')?.trim() || '';
+    const remark = (document.getElementById('rentalRemark')?.value || '').trim();
     const statusEl = document.getElementById('rentalRemarkStatus');
     if (statusEl) {
         statusEl.classList.add('hidden');
@@ -1515,12 +1513,13 @@ function saveRentalRemark(event, rental) {
     }
 
     fetch(rental.remark_url, {
-        method: 'POST',
+        method: 'PUT',
         headers: {
             'Content-Type': 'application/json',
+            'Accept': 'application/json',
             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
         },
-        body: JSON.stringify({ rental_id: rental.id, remark }),
+        body: JSON.stringify({ remark }),
     })
     .then(response => response.json())
     .then(data => {
@@ -1547,10 +1546,8 @@ function saveRentalRemark(event, rental) {
 
 function renewRental(event, rental) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const formData = new FormData(form);
-    const months = formData.get('rentalRenewMonths');
-    const pin = formData.get('rentalRenewPin');
+    const months = Number(document.getElementById('rentalRenewMonths')?.value || 0);
+    const pin = document.getElementById('rentalRenewPin')?.value || '';
     const statusEl = document.getElementById('rentalRenewStatus');
     if (statusEl) {
         statusEl.classList.add('hidden');
@@ -1562,13 +1559,22 @@ function renewRental(event, rental) {
         return;
     }
 
+    if (!Number.isInteger(months) || months < 1 || months > 120 || !/^\d{4}$/.test(pin)) {
+        showToast('Enter a valid period and 4-digit PIN', 'error');
+        if (statusEl) {
+            statusEl.classList.remove('hidden');
+            statusEl.textContent = 'Enter a valid period and 4-digit PIN';
+        }
+        return;
+    }
+
     fetch(rental.renew_url, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
             'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
         },
-        body: JSON.stringify({ rental_id: rental.id, months, pin }),
+        body: JSON.stringify({ months, pin }),
     })
     .then(response => response.json())
     .then(data => {
