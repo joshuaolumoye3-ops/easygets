@@ -1156,10 +1156,10 @@ function cancelActivation(activationId, btnEl) {
     });
 }
 
-// ═════════════════════════════════════════════════════════════════════════════
-// UTILITIES
-// ═════════════════════════════════════════════════════════════════════════════
-function copyToClipboard(text, btnEl) {
+let rentalMessagePage = 1;
+
+function rentalEscape(value) {
+    return String(value ?? '').replace(/[
     navigator.clipboard.writeText(text).then(() => {
         showToast('Copied!', 'success');
         if (btnEl) {
@@ -1174,7 +1174,7 @@ function closeGiftcardModal() {
     const modal = document.getElementById('giftcardModal');
     if (!modal) return;
     modal.classList.add('hidden');
-    modal classList.remove('flex');
+    modal.classList.remove('flex');
 }
 
 function openGiftcardModal(id) {
@@ -1277,10 +1277,15 @@ function gcRefresh(id) {
     openGiftcardModal(id);
 }
 
-let rentalMessagePage = 1;
+let rentalCancelInterval = null;
 
-function rentalEscape(value) {
-    return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+function closeRentalModal() {
+    const modal = document.getElementById('rentalModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    if (rentalCancelInterval) clearInterval(rentalCancelInterval);
+    rentalCancelInterval = null;
 }
 
 function openRentalModal(id) {
@@ -1420,64 +1425,76 @@ function openRentalCancelConfirm(rental) {
     confirmButton.addEventListener('click', () => cancelRental(rental, pin.value));
 }
 
+async function cancelRental(rental, pin) {
+    const button = document.getElementById('confirmRentalCancelButton');
+    const status = document.getElementById('rentalCancelStatus');
+    if (button) { button.disabled = true; button.textContent = 'Cancelling…'; }
+
+    try {
+        const response = await fetch(rental.cancel_url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
+            body: JSON.stringify({ pin })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Cancellation failed. No refund was made.');
+        if (status) {
+            status.classList.remove('hidden');
+            status.className = 'mt-3 rounded-xl bg-emerald-100 px-3 py-2 text-sm text-emerald-800';
+            status.textContent = result.message || 'Rental cancelled and refunded.';
+        }
+        showToast(result.message || 'Rental cancelled and refunded.', 'success');
+        setTimeout(() => window.location.reload(), 900);
+    } catch (error) {
+        if (status) {
+            status.classList.remove('hidden');
+            status.className = 'mt-3 rounded-xl bg-red-100 px-3 py-2 text-sm text-red-800';
+            status.textContent = error.message || 'Cancellation failed. No refund was made.';
+        }
+        if (button) { button.disabled = false; button.textContent = 'Confirm cancel'; }
+    }
+}
+
 /* ─── Rental messages ──────────────────────────────────────────────────────── */
 function loadRentalMessages(rental, page = 1) {
     const messagesEl = document.getElementById('rentalMessages');
     if (!messagesEl) return;
     messagesEl.innerHTML = '<p class="py-5 text-center text-sm text-slate-500">Loading messages…</p>';
 
-    const rentalId = rental.id;
-    const url = `/app/history/get-rental-messages?page=${page}&rental_id=${rentalId}`;
-    fetch(url, {
+    const separator = rental.messages_url.includes('?') ? '&' : '?';
+    fetch(`${rental.messages_url}${separator}page=${encodeURIComponent(page)}`, {
         method: 'GET',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-        },
+        headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content }
     })
     .then(response => response.json())
     .then(payload => {
-        if (!payload.success) throw new Error('Failed to load messages');
+        if (!payload.success) throw new Error(payload.message || 'Failed to load messages');
+        const data = payload.data || {};
+        const messages = Array.isArray(data.list) ? data.list : [];
+        rentalMessagePage = Number(data.page_num || page);
+        const totalPages = Math.max(1, Number(data.total_page || 1));
 
-        const messages = Array.isArray(payload.list) ? payload.list : [];
-        rentalMessagePage = Number(payload.page_num || page);
-        const totalPages = Math.max(1, Number(payload.total_page || 1));
         if (messages.length) {
             rental.status = 'active_received';
             const cancelArea = document.querySelector('#rentalCancelStatus')?.closest('.rounded-2xl');
             cancelArea?.remove();
         }
 
-        const html = messages.length === 0
-            ? `<p class="py-5 text-center text-sm text-slate-500">No messages yet</p>`
-            : messages.map(msg => `
-                <div class="relative flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md">
-                    <div class="min-w-0 flex-1">
-                        <p class="text-sm text-slate-700">${escapeHtml(msg.content)}</p>
-                        <p class="mt-1 text-xs text-slate-500">
-                            ${msg.sender === 'user' ? 'You' : 'System'} •
-                            <time datetime="${msg.date}" class="whitespace-nowrap">${formatDistanceToNow(new Date(msg.date), { addSuffix: true, locale: myLocale })}</time>
-                        </p>
-                    </div>
-                    ${msg.sender === 'system' ? `
-                    <div class="shrink-0 rounded-full bg-emerald-100 p-2">
-                        <svg class="h-5 w-5 text-emerald-600" fill="currentColor" viewBox="0 0 24 24">
-                            <path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
-                        </svg>
-                    </div>` : ''}
-                </div>
+        messagesEl.innerHTML = messages.length === 0
+            ? '<p class="py-5 text-center text-sm text-slate-500">No messages yet</p>'
+            : messages.map(message => `
+                <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <p class="whitespace-pre-wrap break-words text-sm leading-6 text-slate-800">${rentalEscape(message.content)}</p>
+                    <p class="mt-2 text-xs text-slate-500">${rentalEscape(message.receive_at ? new Date(message.receive_at).toLocaleString() : 'Received time unavailable')}</p>
+                </article>
             `).join('');
 
-        messagesEl.innerHTML = html;
-
-        // Update pagination
         document.getElementById('rentalPageLabel').textContent = `Page ${rentalMessagePage} of ${totalPages}`;
-        document.getElementById('rentalPrevPage').disabled = (rentalMessagePage <= 1);
-        document.getElementById('rentalNextPage').disabled = (rentalMessagePage >= totalPages);
+        document.getElementById('rentalPrevPage').disabled = rentalMessagePage <= 1;
+        document.getElementById('rentalNextPage').disabled = rentalMessagePage >= totalPages;
     })
     .catch(error => {
-        console.error(error);
-        messagesEl.innerHTML = '<p class="py-5 text-center text-sm text-red-600">Failed to load messages</p>';
+        messagesEl.innerHTML = `<p class="py-5 text-center text-sm text-red-600">${rentalEscape(error.message || 'Failed to load messages')}</p>`;
     });
 }
 
@@ -1497,7 +1514,7 @@ function saveRentalRemark(event, rental) {
         return;
     }
 
-    fetch(`/app/history/rental-remark`, {
+    fetch(rental.remark_url, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -1545,7 +1562,7 @@ function renewRental(event, rental) {
         return;
     }
 
-    fetch(`/app/history/renew-rental`, {
+    fetch(rental.renew_url, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
