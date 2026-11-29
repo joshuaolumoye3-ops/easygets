@@ -108,14 +108,14 @@ class HistoryController extends Controller
                 'expires_at' => $rental->expires_at?->toIso8601String(),
                 'keep_at' => $rental->keep_at?->toIso8601String(),
                 'created_at' => $rental->created_at?->format('M d, Y h:i A'),
-                'renew_url' => route('smsbus-rent.renew', $rental),
-                'messages_url' => route('smsbus-rent.messages', $rental),
-                'remark_url' => route('smsbus-rent.remark', $rental),
-                'cancel_deadline' => $rental->created_at?->copy()->addMinutes(20)->toIso8601String(),
+                'cancel_deadline' => $rental->created_at?->copy()->addMinutes(15)->toIso8601String(),
                 'can_cancel' => $rental->status === 'active'
                     && $rental->provider_order_id
                     && $rental->created_at
-                    && now()->lessThanOrEqualTo($rental->created_at->copy()->addMinutes(20)),
+                    && now()->lessThanOrEqualTo($rental->created_at->copy()->addMinutes(15)),
+                'renew_url' => route('smsbus-rent.renew', $rental),
+                'messages_url' => route('smsbus-rent.messages', $rental),
+                'remark_url' => route('smsbus-rent.remark', $rental),
                 'cancel_url' => route('smsbus-rent.cancel', $rental),
             ]);
 
@@ -478,7 +478,7 @@ class HistoryController extends Controller
             return response()->json(['success' => false, 'message' => 'Cancellation succeeded but refund failed. Please contact support.'], 500);
         } catch (\Exception $e) {
             Log::error('Error in cancelActivation', ['error' => $e->getMessage()]);
-            return response()->json(['success' => false, 'message' => 'An error occurred while cancelling', 'error' => $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => 'An error occurred while cancelling', 'status' => 'pending'], 500);
         }
     }
 

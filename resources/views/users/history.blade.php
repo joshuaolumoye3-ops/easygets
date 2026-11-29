@@ -24,14 +24,25 @@
         <button id="rentalsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Rentals</button>
     </div>
 
-    <div id="rentalsContent" class="space-y-3 px-4 transition-all duration-500 ease-in-out hidden">
+    <div id="rentalsContent" class="space-y-4 px-4 transition-all duration-500 ease-in-out hidden">
         @forelse($rentals as $rental)
-            <button type="button" onclick="openRentalModal({{ $rental['id'] }})" class="flex w-full items-center justify-between gap-3 border-b border-gray-200 bg-white px-2 py-4 text-left hover:bg-emerald-50/50">
-                <span class="flex min-w-0 items-center gap-3">
-                    <span class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50 text-xs font-bold text-emerald-800">{{ strtoupper($rental['area_code']) }}</span>
-                    <span class="min-w-0"><span class="block truncate font-semibold text-gray-900">{{ $rental['dialing_code'] ? '+' . $rental['dialing_code'] . ' ' : '' }}{{ $rental['mobile_number'] ?? 'Rental pending' }}</span><span class="mt-0.5 block truncate text-xs text-gray-500">{{ $rental['area_name'] }}{{ $rental['purpose'] ? ' · ' . $rental['purpose'] : '' }}</span><span class="mt-0.5 block text-xs text-gray-400">Expires {{ $rental['expires_at'] ? \Carbon\Carbon::parse($rental['expires_at'])->format('M d, Y') : 'after confirmation' }}</span></span>
+            @php
+                $rentalStatusClass = match($rental['status']) {
+                    'active' => 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+                    'cancelled', 'failed' => 'bg-rose-50 text-rose-700 ring-rose-200',
+                    'needs_attention' => 'bg-orange-50 text-orange-800 ring-orange-200',
+                    default => 'bg-amber-50 text-amber-800 ring-amber-200',
+                };
+            @endphp
+            <button type="button" onclick="openRentalModal({{ $rental['id'] }})" class="group w-full border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-emerald-300 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2">
+                <span class="flex items-start justify-between gap-3">
+                    <span class="flex min-w-0 items-center gap-3">
+                        <span class="flex h-12 w-12 flex-none items-center justify-center border border-emerald-100 bg-emerald-50 text-xs font-extrabold tracking-wide text-emerald-900">{{ strtoupper($rental['area_code']) }}</span>
+                        <span class="min-w-0"><span class="block truncate text-base font-bold text-slate-950">{{ $rental['dialing_code'] ? '+' . $rental['dialing_code'] . ' ' : '' }}{{ $rental['mobile_number'] ?? 'Number pending' }}</span><span class="mt-1 block truncate text-sm text-slate-600">{{ $rental['area_name'] }}{{ $rental['purpose'] ? ' · ' . $rental['purpose'] : '' }}</span></span>
+                    </span>
+                    <span class="flex-none text-right"><span class="block text-sm font-bold text-slate-950">₦{{ $rental['amount'] }}</span><span class="mt-1 inline-flex px-2 py-1 text-[11px] font-bold ring-1 ring-inset {{ $rentalStatusClass }}">{{ str_replace('_', ' ', ucfirst($rental['status'])) }}</span></span>
                 </span>
-                <span class="flex-shrink-0 text-right"><span class="block text-sm font-bold text-gray-900">₦{{ $rental['amount'] }}</span><span class="mt-1 inline-block text-xs font-semibold {{ $rental['status'] === 'active' ? 'text-emerald-700' : ($rental['status'] === 'failed' ? 'text-red-700' : 'text-amber-700') }}">{{ ucfirst($rental['status']) }}</span></span>
+                <span class="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500"><span>{{ $rental['months'] }} month{{ $rental['months'] === 1 ? '' : 's' }} · {{ $rental['expires_at'] ? 'Expires ' . \Carbon\Carbon::parse($rental['expires_at'])->format('M d, Y') : 'Awaiting provider confirmation' }}</span><span class="flex-none font-semibold text-emerald-800 group-hover:text-emerald-950">View details <span aria-hidden="true">→</span></span></span>
             </button>
         @empty
             <div class="py-12 text-center">
@@ -1886,6 +1897,7 @@ function gcRefresh(id) {
 }
 
 let rentalMessagePage = 1;
+let rentalCancelTimer = null;
 
 function rentalEscape(value) {
     return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -1899,21 +1911,26 @@ function openRentalModal(id) {
     const expiry = rental.expires_at ? new Date(rental.expires_at).toLocaleString() : 'Not available';
     const keepAtDate = rental.keep_at ? new Date(rental.keep_at) : null;
     const canRenew = rental.status === 'active' && keepAtDate && keepAtDate > new Date();
+    const cancelDeadline = rental.cancel_deadline ? new Date(rental.cancel_deadline) : null;
+    const canCancel = rental.can_cancel && rental.status === 'active' && cancelDeadline && cancelDeadline > new Date();
     const number = `${rental.dialing_code ? '+' + rental.dialing_code + ' ' : ''}${rental.mobile_number || ''}`;
 
+    if (rentalCancelTimer) clearInterval(rentalCancelTimer);
+
     body.innerHTML = `
-        <div class="border-b border-gray-200 px-5 py-4 sm:px-6">
+        <div class="border-b border-slate-200 bg-slate-50 px-5 py-5 sm:px-6">
             <div class="flex items-start justify-between gap-4">
-                <div><p class="text-xs font-bold uppercase text-emerald-700">${rentalEscape(rental.area_name)} · ${rentalEscape(rental.area_code)}</p><h2 id="rentalModalTitle" class="mt-1 text-xl font-bold text-gray-950">${rentalEscape(number || 'Rental number')}</h2><p class="mt-1 text-sm text-gray-500">${rentalEscape(rental.purpose || 'General use')}</p></div>
-                <button type="button" onclick="closeRentalModal()" class="flex h-9 w-9 flex-shrink-0 items-center justify-center border border-gray-200 text-gray-500 hover:bg-gray-50" aria-label="Close rental details"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 6 12 12M18 6 6 18" stroke-width="2" stroke-linecap="round"/></svg></button>
+                <div><p class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">${rentalEscape(rental.area_name)} · ${rentalEscape(rental.area_code)}</p><h2 id="rentalModalTitle" class="mt-1 text-xl font-bold text-slate-950">${rentalEscape(number || 'Rental number')}</h2><p class="mt-1 text-sm text-slate-600">${rentalEscape(rental.purpose || 'General use')}</p></div>
+                <button type="button" onclick="closeRentalModal()" class="flex h-9 w-9 flex-none items-center justify-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-100" aria-label="Close rental details"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 6 12 12M18 6 6 18" stroke-width="2" stroke-linecap="round"/></svg></button>
             </div>
         </div>
         <div class="space-y-5 px-5 py-5 sm:px-6">
-            <div class="grid grid-cols-2 gap-3 border-b border-gray-200 pb-4 text-sm"><div><p class="text-gray-500">Status</p><p class="mt-1 font-semibold text-emerald-800">${rentalEscape(rental.status)}</p></div><div><p class="text-gray-500">Rental term</p><p class="mt-1 font-semibold text-gray-900">${rentalEscape(rental.months)} month(s)</p></div><div><p class="text-gray-500">Expires</p><p class="mt-1 font-semibold text-gray-900">${rentalEscape(expiry)}</p></div><div><p class="text-gray-500">Renew by</p><p class="mt-1 font-semibold text-gray-900">${rental.keep_at ? rentalEscape(keepAtDate.toLocaleString()) : 'Unavailable'}</p></div></div>
+            <div class="grid grid-cols-2 gap-3 border border-slate-200 bg-white p-4 text-sm"><div><p class="text-xs font-medium text-slate-500">Status</p><p class="mt-1 font-bold capitalize text-slate-900">${rentalEscape(rental.status.replaceAll('_', ' '))}</p></div><div><p class="text-xs font-medium text-slate-500">Rental term</p><p class="mt-1 font-bold text-slate-900">${rentalEscape(rental.months)} month(s)</p></div><div><p class="text-xs font-medium text-slate-500">Expires</p><p class="mt-1 font-bold text-slate-900">${rentalEscape(expiry)}</p></div><div><p class="text-xs font-medium text-slate-500">Renew by</p><p class="mt-1 font-bold text-slate-900">${rental.keep_at ? rentalEscape(keepAtDate.toLocaleString()) : 'Unavailable'}</p></div></div>
+            ${canCancel ? `<section class="border border-rose-200 bg-rose-50/70 p-4"><div class="flex gap-3"><span class="flex h-9 w-9 flex-none items-center justify-center bg-rose-100 text-rose-700"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 4.5l-7.1 12.3A2 2 0 0 0 4.9 20h14.2a2 2 0 0 0 1.7-3.2L13.7 4.5a2 2 0 0 0-3.4 0Z" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="min-w-0"><h3 class="font-bold text-rose-950">Cancel rental</h3><p class="mt-1 text-xs leading-5 text-rose-900">Available for 15 minutes after purchase. Cancellation is not possible once any SMS has arrived. A successful provider cancellation returns the full rental amount to your wallet.</p><p class="mt-2 text-xs font-bold text-rose-800">Time remaining: <span id="rentalCancelCountdown" class="tabular-nums">Checking…</span></p></div></div><form id="rentalCancelForm" class="mt-4 border-t border-rose-200 pt-4"><label for="rentalCancelPin" class="block text-xs font-bold text-slate-800">Transaction PIN</label><div class="mt-2 flex gap-2"><input id="rentalCancelPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" required placeholder="4-digit PIN" class="min-w-0 flex-1 border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-100"><button id="rentalCancelButton" type="submit" class="flex-none bg-rose-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50">Cancel & refund</button></div><p id="rentalCancelStatus" class="mt-2 hidden text-sm" role="status" aria-live="polite"></p></form></section>` : ''}
             <section>
-                <div class="mb-3 flex items-center justify-between gap-3"><div><h3 class="font-bold text-gray-900">Incoming messages</h3><p class="text-xs text-gray-500">Messages received on this number</p></div><button id="rentalRefreshMessages" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">Refresh</button></div>
-                <div id="rentalMessages" class="max-h-64 space-y-3 overflow-y-auto border-y border-gray-200 py-3"><p class="text-sm text-gray-500">Loading messages…</p></div>
-                <div class="mt-3 flex items-center justify-between"><button id="rentalPrevPage" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 disabled:opacity-40">Previous</button><span id="rentalPageLabel" class="text-xs text-gray-500"></span><button id="rentalNextPage" type="button" class="border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-600 disabled:opacity-40">Next</button></div>
+                <div class="mb-3 flex items-center justify-between gap-3"><div><h3 class="font-bold text-slate-950">Incoming messages</h3><p class="text-xs text-slate-500">Messages received on this number</p></div><button id="rentalRefreshMessages" type="button" class="border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Refresh</button></div>
+                <div id="rentalMessages" class="max-h-64 space-y-3 overflow-y-auto border-y border-slate-200 py-3"><p class="text-sm text-slate-500">Loading messages…</p></div>
+                <div class="mt-3 flex items-center justify-between"><button id="rentalPrevPage" type="button" class="border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40">Previous</button><span id="rentalPageLabel" class="text-xs text-slate-500"></span><button id="rentalNextPage" type="button" class="border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40">Next</button></div>
             </section>
             <form id="rentalRemarkForm" class="border-t border-gray-200 pt-4"><label for="rentalRemark" class="block text-sm font-semibold text-gray-800">Private note</label><div class="mt-2 flex gap-2"><input id="rentalRemark" maxlength="200" value="${rentalEscape(rental.remark || '')}" placeholder="For example, personal account" class="min-w-0 flex-1 border border-gray-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none"><button class="bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black">Save</button></div><p id="rentalRemarkStatus" class="mt-2 hidden text-xs"></p></form>
             ${canRenew ? `<form id="rentalRenewForm" class="border-t border-gray-200 pt-4"><h3 class="font-bold text-gray-900">Renew this number</h3><p class="mt-1 text-xs leading-5 text-gray-500">Renewal must complete before the provider reservation deadline above.</p><div class="mt-3 grid grid-cols-2 gap-2"><input id="rentalRenewMonths" type="number" inputmode="numeric" min="1" max="120" value="1" class="border border-gray-300 px-3 py-2 text-sm"><input id="rentalRenewPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Transaction PIN" class="border border-gray-300 px-3 py-2 text-sm"></div><p class="mt-2 text-sm font-semibold text-gray-900">Estimated total: <span id="rentalRenewTotal">₦${Number(rental.monthly_price || 0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></p><button id="rentalRenewButton" class="mt-2 w-full bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900">Renew number</button><p id="rentalRenewStatus" class="mt-2 hidden text-sm" role="status"></p></form>` : ''}
@@ -1929,6 +1946,23 @@ function openRentalModal(id) {
     document.getElementById('rentalNextPage').addEventListener('click', () => loadRentalMessages(rental, rentalMessagePage + 1));
     document.getElementById('rentalRemarkForm').addEventListener('submit', event => saveRentalRemark(event, rental));
     document.getElementById('rentalRenewForm')?.addEventListener('submit', event => renewRental(event, rental));
+    document.getElementById('rentalCancelForm')?.addEventListener('submit', event => cancelRental(event, rental));
+    if (canCancel) {
+        const updateCountdown = () => {
+            const remainingSeconds = Math.max(0, Math.ceil((cancelDeadline - new Date()) / 1000));
+            const countdown = document.getElementById('rentalCancelCountdown');
+            const cancelButton = document.getElementById('rentalCancelButton');
+            if (!countdown || !cancelButton) return;
+            countdown.textContent = `${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, '0')}`;
+            if (remainingSeconds === 0) {
+                cancelButton.disabled = true;
+                document.getElementById('rentalCancelStatus').textContent = 'The cancellation window has ended.';
+                document.getElementById('rentalCancelStatus').className = 'mt-2 text-sm text-slate-600';
+            }
+        };
+        updateCountdown();
+        rentalCancelTimer = setInterval(updateCountdown, 1000);
+    }
     document.getElementById('rentalRenewMonths')?.addEventListener('input', event => {
         const total = Number(rental.monthly_price || 0) * Number(event.target.value || 1);
         document.getElementById('rentalRenewTotal').textContent = '₦' + total.toLocaleString('en-NG', {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -1939,6 +1973,10 @@ function closeRentalModal() {
     const modal = document.getElementById('rentalModal');
     modal.classList.add('hidden');
     modal.classList.remove('flex');
+    if (rentalCancelTimer) {
+        clearInterval(rentalCancelTimer);
+        rentalCancelTimer = null;
+    }
 }
 
 async function loadRentalMessages(rental, page) {
@@ -1977,6 +2015,39 @@ async function saveRentalRemark(event, rental) {
     } catch (error) {
         status.textContent = error.message || 'Unable to save note.';
         status.className = 'mt-2 text-xs text-red-700';
+    }
+}
+
+async function cancelRental(event, rental) {
+    event.preventDefault();
+    const button = document.getElementById('rentalCancelButton');
+    const status = document.getElementById('rentalCancelStatus');
+    const pin = document.getElementById('rentalCancelPin').value;
+    button.disabled = true;
+    button.textContent = 'Cancelling…';
+    status.textContent = 'Checking messages and confirming cancellation with SMS-Bus.';
+    status.className = 'mt-2 text-sm text-slate-600';
+    status.classList.remove('hidden');
+    try {
+        const response = await fetch(rental.cancel_url, {
+            method: 'POST',
+            headers: {'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},
+            body: JSON.stringify({pin})
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Cancellation could not be completed.');
+        rental.status = 'cancelled';
+        status.textContent = result.message || 'Rental cancelled and refund credited.';
+        status.className = 'mt-2 text-sm font-semibold text-emerald-800';
+        setTimeout(() => window.location.reload(), 900);
+    } catch (error) {
+        status.textContent = error.message || 'Cancellation could not be completed.';
+        status.className = 'mt-2 text-sm text-rose-800';
+        button.disabled = false;
+        button.textContent = 'Cancel & refund';
+        if (error.message && /SMS|window|cancelled|review|refund/i.test(error.message)) {
+            setTimeout(() => window.location.reload(), 1800);
+        }
     }
 }
 

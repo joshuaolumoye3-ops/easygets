@@ -19,6 +19,8 @@ use Throwable;
 
 class SmsBusRentController extends Controller
 {
+    private const CANCELLATION_WINDOW_MINUTES = 15;
+
     public function index(Request $request, SmsBusRentService $smsBus)
     {
         try {
@@ -276,39 +278,36 @@ class SmsBusRentController extends Controller
         ]);
         PinHelper::verifyPin($data['pin'], $request->user());
 
-        $cancelDeadline = $rental->created_at?->copy()->addMinutes(20);
-        if (!$rental->provider_order_id || !$cancelDeadline || now()->greaterThan($cancelDeadline)) {
-            return response()->json([
-                'success' => false,
-                'code' => 'CANCEL_WINDOW_CLOSED',
-                'message' => 'The 20-minute cancellation window has ended.',
-            ], 422);
-        }
-
-        if (!in_array($rental->status, ['active', 'active_received'], true)) {
-            return response()->json([
-                'success' => false,
-                'code' => 'RENTAL_NOT_CANCELLABLE',
-                'message' => 'This rental can no longer be cancelled.',
-            ], 422);
-        }
-
-        DB::transaction(function () use ($rental) {
+        $claim = DB::transaction(function () use ($rental) {
             $locked = SmsBusRental::where('id', $rental->id)->lockForUpdate()->firstOrFail();
-            if ($locked->status === 'cancelled') {
-                throw new RuntimeException('This rental has already been cancelled.');
+
+            if (!$locked->provider_order_id || !$locked->created_at
+                || now()->greaterThan($locked->created_at->copy()->addMinutes(self::CANCELLATION_WINDOW_MINUTES))) {
+                return ['error' => 'CANCEL_WINDOW_CLOSED', 'message' => 'The 15-minute cancellation window has ended.'];
             }
-            if (!in_array($locked->status, ['active', 'active_received'], true)) {
-                throw new RuntimeException('This rental can no longer be cancelled.');
+
+            if ($locked->status !== 'active') {
+                $message = $locked->status === 'active_received'
+                    ? 'This number has received SMS and can no longer be cancelled.'
+                    : 'This rental can no longer be cancelled.';
+                return ['error' => $locked->status === 'active_received' ? 'SMS_RECEIVED' : 'RENTAL_NOT_CANCELLABLE', 'message' => $message];
             }
+
             $locked->update(['status' => 'cancelling']);
+            return ['rental' => $locked];
         });
 
+        if (isset($claim['error'])) {
+            return response()->json(['success' => false, 'code' => $claim['error'], 'message' => $claim['message']], 422);
+        }
+
+        $rental = $claim['rental'];
+
         try {
-            $smsHistory = $smsBus->messages($rental->area_code, (string) $rental->mobile_number, 1, 1);
+            $smsHistory = $smsBus->messages($rental->area_code, (string) $rental->mobile_number, 1, 20);
             $receivedMessages = $smsHistory['list'] ?? [];
             if (!empty($receivedMessages)) {
-                $rental->update(['status' => 'active_received']);
+                SmsBusRental::whereKey($rental->id)->where('status', 'cancelling')->update(['status' => 'active_received']);
                 return response()->json([
                     'success' => false,
                     'code' => 'SMS_RECEIVED',
@@ -323,7 +322,8 @@ class SmsBusRentController extends Controller
                 || str_contains($message, '50403')
                 || str_contains($message, 'cannot cancel');
 
-            $rental->update(['status' => $receivedSms ? 'active_received' : 'active']);
+            SmsBusRental::whereKey($rental->id)->where('status', 'cancelling')
+                ->update(['status' => $receivedSms ? 'active_received' : 'active']);
 
             return response()->json([
                 'success' => false,
@@ -333,7 +333,7 @@ class SmsBusRentController extends Controller
                     : $e->getMessage(),
             ], 422);
         } catch (Throwable $e) {
-            $rental->update(['status' => 'needs_attention']);
+            SmsBusRental::whereKey($rental->id)->where('status', 'cancelling')->update(['status' => 'needs_attention']);
             Log::warning('SMS-Bus cancellation response inconclusive', [
                 'rental_id' => $rental->id,
                 'user_id' => $rental->user_id,
@@ -346,57 +346,78 @@ class SmsBusRentController extends Controller
             ], 202);
         }
 
-        $refund = DB::transaction(function () use ($rental) {
-            $lockedRental = SmsBusRental::where('id', $rental->id)->lockForUpdate()->firstOrFail();
-            if ($lockedRental->status === 'cancelled') {
-                return false;
-            }
+        try {
+            $refund = DB::transaction(function () use ($rental) {
+                $lockedRental = SmsBusRental::where('id', $rental->id)->lockForUpdate()->firstOrFail();
+                if ($lockedRental->status === 'cancelled') {
+                    return ['success' => true, 'refunded' => false];
+                }
+                if ($lockedRental->status !== 'cancelling') {
+                    throw new RuntimeException('Rental cancellation state changed before refund.');
+                }
 
-            $refundDescription = 'SMS-Bus rental cancellation refund [rental #' . $lockedRental->id . ']';
-            $refundExists = DB::table('transactions')
-                ->where('user_id', $lockedRental->user_id)
-                ->where('type', 'credit')
-                ->where('channel', 'Refund')
-                ->where('description', $refundDescription)
-                ->exists();
+                $refundDescription = 'SMS-Bus rental cancellation refund [rental #' . $lockedRental->id . ']';
+                $refundExists = DB::table('transactions')
+                    ->where('user_id', $lockedRental->user_id)
+                    ->where('type', 'credit')
+                    ->where('channel', 'Refund')
+                    ->where('description', $refundDescription)
+                    ->exists();
 
-            if (!$refundExists) {
-                $wallet = DB::table('wallets')->where('user_id', $lockedRental->user_id)->lockForUpdate()->firstOrFail();
-                DB::table('wallets')->where('id', $wallet->id)->increment('balance', (float) $lockedRental->amount);
+                if (!$refundExists) {
+                    $wallet = DB::table('wallets')->where('user_id', $lockedRental->user_id)->lockForUpdate()->first();
+                    if (!$wallet) {
+                        throw new RuntimeException('Wallet not found for cancellation refund.');
+                    }
 
-                DB::table('transactions')->insert([
-                    'reference' => 'REF_' . strtoupper(Str::random(12)),
-                    'user_id' => $lockedRental->user_id,
-                    'type' => 'credit',
-                    'channel' => 'Refund',
-                    'provider' => 'SMS-Bus',
-                    'amount' => $lockedRental->amount,
-                    'status' => 'success',
-                    'balance_after' => round((float) $wallet->balance + (float) $lockedRental->amount, 2),
-                    'description' => $refundDescription,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-            }
+                    DB::table('wallets')->where('id', $wallet->id)->increment('balance', (float) $lockedRental->amount);
 
-            $lockedRental->update(['status' => 'cancelled']);
-            if ($lockedRental->transaction_id) {
-                DB::table('transactions')->where('id', $lockedRental->transaction_id)->update([
-                    'status' => 'cancelled',
-                    'updated_at' => now(),
-                ]);
-            }
+                    DB::table('transactions')->insert([
+                        'reference' => 'REF_' . strtoupper(Str::random(12)),
+                        'user_id' => $lockedRental->user_id,
+                        'type' => 'credit',
+                        'channel' => 'Refund',
+                        'provider' => 'SMS-Bus',
+                        'amount' => $lockedRental->amount,
+                        'status' => 'success',
+                        'balance_after' => round((float) $wallet->balance + (float) $lockedRental->amount, 2),
+                        'description' => $refundDescription,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
 
-            return true;
-        });
+                $lockedRental->update(['status' => 'cancelled']);
+                if ($lockedRental->transaction_id) {
+                    DB::table('transactions')->where('id', $lockedRental->transaction_id)->update([
+                        'status' => 'cancelled',
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                return ['success' => true, 'refunded' => !$refundExists];
+            });
+        } catch (Throwable $e) {
+            Log::error('SMS-Bus cancellation refund failed after provider cancellation', [
+                'rental_id' => $rental->id,
+                'user_id' => $rental->user_id,
+                'type' => class_basename($e),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'code' => 'REFUND_NEEDS_REVIEW',
+                'message' => 'The number was cancelled by SMS-Bus, but the refund could not be completed automatically. Please contact support.',
+            ], 500);
+        }
 
         return response()->json([
             'success' => true,
             'status' => 'cancelled',
-            'refunded' => $refund,
-            'message' => $refund
+            'refunded' => $refund['refunded'],
+            'message' => $refund['refunded']
                 ? 'Rental cancelled successfully. The full rental amount has been refunded.'
-                : 'Rental was already cancelled. No additional refund was made.',
+                : 'Rental cancelled. No additional refund was made.',
         ]);
     }
 
