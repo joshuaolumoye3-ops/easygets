@@ -12,6 +12,7 @@ use App\Helpers\MoreThanPanelHelper;
 use App\Helpers\SmsBowerHelper;
 use Illuminate\Support\Facades\Auth;
 use App\Models\SmsBusRental;
+use App\Services\SmsBusRentPricing;
 
 class HistoryController extends Controller
 {
@@ -22,7 +23,7 @@ class HistoryController extends Controller
         $this->mtpHelper = new MoreThanPanelHelper();
     }
 
-    public function index()
+    public function index(SmsBusRentPricing $rentalPricing)
     {
         $userId           = Auth::check() ? Auth::id() : null;
         $newActivationId  = session()->pull('new_activation');
@@ -89,7 +90,7 @@ class HistoryController extends Controller
                 ];
             });
 
-        $smsBusRate = $this->smsBusExchangeRate();
+        $rentalPricingSettings = $rentalPricing->settings();
         $rentals = SmsBusRental::where('user_id', $userId)
             ->latest()
             ->get()
@@ -101,7 +102,7 @@ class HistoryController extends Controller
                 'mobile_number' => $rental->mobile_number,
                 'purpose' => $rental->purpose,
                 'months' => $rental->months,
-                'monthly_price' => round((float) $rental->unit_price * $smsBusRate, 2),
+                'monthly_price' => $rentalPricing->monthlyPrice((float) $rental->unit_price, $rentalPricingSettings),
                 'amount' => number_format((float) $rental->amount, 2),
                 'status' => $rental->status,
                 'remark' => $rental->remark,
@@ -129,14 +130,6 @@ class HistoryController extends Controller
             'esims'             => $this->fetchEsimsForUser($userId),
             'giftcards'         => $this->fetchGiftcardsForUser($userId),
         ]);
-    }
-
-    private function smsBusExchangeRate(): float
-    {
-        $providerId = DB::table('providers')->where('api_identifier', 'smsbus')->value('id');
-        $rate = $providerId ? DB::table('products')->where('provider_id', $providerId)
-            ->where('product_code', 'conversion_rate')->where('is_active', true)->value('client_price') : null;
-        return is_numeric($rate) && (float) $rate > 0 ? (float) $rate : 1500.0;
     }
 
     // ═══════════════════════════════════════════════════════════

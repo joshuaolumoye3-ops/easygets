@@ -244,12 +244,19 @@
                 body: JSON.stringify({
                     area_code: selectedCountry.dataset.code,
                     months: Number(document.getElementById('monthSelect').value),
+                    quoted_monthly_price: Number(selectedCountry.dataset.price),
                     purpose: 'General use',
                     pin: document.getElementById('rentPin').value,
                     client_request_id: clientRequestId
                 })
             });
             const data = await response.json();
+            if (response.status === 409 && data.code === 'PRICE_CHANGED') {
+                document.getElementById('purchaseError').textContent = data.message;
+                document.getElementById('purchaseError').classList.remove('hidden');
+                setTimeout(() => window.location.reload(), 1600);
+                return;
+            }
             if (data.status === 'failed') clientRequestId = crypto.randomUUID();
             if (!response.ok || !data.success) throw new Error(data.message || 'The rental could not be completed.');
             window.location.href = data.redirect || @json(route('history', ['tab' => 'rentals']));

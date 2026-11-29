@@ -36,6 +36,7 @@ use App\Http\Controllers\Payments\FlutterwaveEventController;
 
 use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\SmsBusRentController;
+use App\Http\Controllers\AdminSmsBusRentController;
 
 Route::get('/', [MarketingController::class, 'home'])->name('marketing.home');
 Route::get('/services', [MarketingController::class, 'services'])->name('marketing.services');
@@ -428,6 +429,10 @@ Route::middleware(['admin'])->prefix('admin')->group(function () {
     Route::post('/logs/{id}/details', [AdminServiceController::class, 'updateLogDetails'])->name('admin.logs.updateDetails');
     Route::post('/logs/{id}/fulfill', [AdminServiceController::class, 'fulfillLogOrder'])->name('admin.logs.fulfill');
 
+    Route::get('/smsbus-rentals', [AdminSmsBusRentController::class, 'index'])->name('admin.smsbus-rentals.index');
+    Route::get('/smsbus-rentals/transactions/{transaction}', [AdminSmsBusRentController::class, 'showTransaction'])->name('admin.smsbus-rentals.transactions.show');
+    Route::get('/smsbus-rentals/{rental}', [AdminSmsBusRentController::class, 'show'])->name('admin.smsbus-rentals.show');
+
     Route::post('/announcements', [AdminController::class, 'saveAnnouncement'])->name('admin.announcements.save');
     Route::post('/announcements/{announcement}/toggle', [AdminController::class, 'toggleAnnouncement'])->name('admin.announcements.toggle');
     Route::delete('/announcements/{announcement}', [AdminController::class, 'destroyAnnouncement'])->name('admin.announcements.delete');
@@ -519,6 +524,7 @@ Route::middleware(['admin'])->prefix('admin')->group(function () {
 });
 Route::middleware(['admin:super_admin'])->prefix('admin')->group(function () {
     Route::post('/create', [AdminController::class, 'createAdmin'])->name('admin.create');
+    Route::post('/smsbus-rentals/pricing', [AdminSmsBusRentController::class, 'updatePricing'])->name('admin.smsbus-rentals.pricing');
 });
 
 });

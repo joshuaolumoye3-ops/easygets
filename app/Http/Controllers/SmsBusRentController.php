@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Helpers\PinHelper;
 use App\Models\SmsBusRental;
+use App\Services\SmsBusRentPricing;
 use App\Services\SmsBusRentService;
 use App\Services\SmsBusRentRejectedException;
 use Illuminate\Database\QueryException;
@@ -21,7 +22,7 @@ class SmsBusRentController extends Controller
 {
     private const CANCELLATION_WINDOW_MINUTES = 15;
 
-    public function index(Request $request, SmsBusRentService $smsBus)
+    public function index(Request $request, SmsBusRentService $smsBus, SmsBusRentPricing $pricing)
     {
         try {
             $areas = collect($smsBus->areas())->filter(fn ($area) => is_array($area)
@@ -34,10 +35,10 @@ class SmsBusRentController extends Controller
             $areas = collect();
         }
 
-        $exchangeRate = $this->exchangeRate();
-        $areas = $areas->map(function (array $area) use ($exchangeRate) {
+        $pricingSettings = $pricing->settings();
+        $areas = $areas->map(function (array $area) use ($pricing, $pricingSettings) {
             $unitPrice = (float) ($area['unit_price'] ?? 0);
-            $area['monthly_price'] = round(($unitPrice / 100) * $exchangeRate, 2);
+            $area['monthly_price'] = $pricing->monthlyPrice($unitPrice / 100, $pricingSettings);
             return $area;
         })->filter(fn (array $area) => (float) ($area['monthly_price'] ?? 0) > 0)->values();
 
@@ -45,11 +46,12 @@ class SmsBusRentController extends Controller
         return view('users.smsbus-rent-v2', compact('areas', 'walletBalance'));
     }
 
-    public function store(Request $request, SmsBusRentService $smsBus)
+    public function store(Request $request, SmsBusRentService $smsBus, SmsBusRentPricing $pricing)
     {
         $data = $request->validate([
             'area_code' => ['required', 'string', 'max:8', 'regex:/^[A-Z0-9_-]+$/i'],
             'months' => ['required', 'integer', 'between:1,120'],
+            'quoted_monthly_price' => ['required', 'numeric', 'gt:0'],
             'client_request_id' => ['required', 'uuid'],
             'pin' => ['required', 'digits:4'],
         ]);
@@ -70,14 +72,22 @@ class SmsBusRentController extends Controller
             return response()->json(['success' => false, 'message' => "This area requires at least {$minimumMonths} month(s)."], 422);
         }
 
-        $unitPrice = (float) $area['unit_price'] / 100;
-        $amount = round($unitPrice * $this->exchangeRate() * $data['months'], 2);
+        $providerUnitPrice = (float) $area['unit_price'] / 100;
+        $monthlyPrice = $pricing->monthlyPrice($providerUnitPrice);
+        if (abs((float) $data['quoted_monthly_price'] - $monthlyPrice) >= 0.01) {
+            return response()->json([
+                'success' => false,
+                'code' => 'PRICE_CHANGED',
+                'message' => 'Rental pricing changed while this page was open. Refresh the page to review the current price.',
+            ], 409);
+        }
+        $amount = round($monthlyPrice * $data['months'], 2);
         if ($amount <= 0) {
             return response()->json(['success' => false, 'message' => 'Could not calculate the rental price.'], 422);
         }
 
         try {
-            $rental = DB::transaction(function () use ($user, $data, $area, $unitPrice, $amount) {
+            $rental = DB::transaction(function () use ($user, $data, $area, $providerUnitPrice, $amount) {
                 $existing = SmsBusRental::where('user_id', $user->id)
                     ->where('client_request_id', $data['client_request_id'])->first();
                 if ($existing) return $existing;
@@ -103,7 +113,7 @@ class SmsBusRentController extends Controller
                     'updated_at' => now(),
                 ]);
 
-                return SmsBusRental::create([
+                $rental = SmsBusRental::create([
                     'user_id' => $user->id,
                     'transaction_id' => $transactionId,
                     'client_request_id' => $data['client_request_id'],
@@ -111,10 +121,16 @@ class SmsBusRentController extends Controller
                     'area_name' => (string) ($area['area_title'] ?? $area['area_code']),
                     'purpose' => 'General use',
                     'months' => $data['months'],
-                    'unit_price' => $unitPrice,
+                    'unit_price' => $providerUnitPrice,
                     'amount' => $amount,
                     'status' => 'processing',
                 ]);
+
+                DB::table('transactions')->where('id', $transactionId)->update([
+                    'response' => json_encode(['sms_bus_rental_id' => $rental->id]),
+                ]);
+
+                return $rental;
             });
         } catch (RuntimeException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
@@ -203,7 +219,7 @@ class SmsBusRentController extends Controller
         }
     }
 
-    public function renew(Request $request, SmsBusRental $rental, SmsBusRentService $smsBus)
+    public function renew(Request $request, SmsBusRental $rental, SmsBusRentService $smsBus, SmsBusRentPricing $pricing)
     {
         abort_unless($rental->user_id === $request->user()->id, 404);
         $data = $request->validate(['months' => ['required', 'integer', 'between:1,120'], 'pin' => ['required', 'digits:4']]);
@@ -213,7 +229,8 @@ class SmsBusRentController extends Controller
             return response()->json(['success' => false, 'message' => 'This number can no longer be renewed.'], 422);
         }
 
-        $amount = round((float) $rental->unit_price * $this->exchangeRate() * $data['months'], 2);
+        $monthlyPrice = $pricing->monthlyPrice((float) $rental->unit_price);
+        $amount = round($monthlyPrice * $data['months'], 2);
         $transactionId = null;
         try {
             DB::transaction(function () use ($request, $rental, $amount, $data, &$transactionId) {
@@ -236,6 +253,7 @@ class SmsBusRentController extends Controller
                     'status' => 'processing',
                     'balance_after' => round((float) $wallet->balance - $amount, 2),
                     'description' => 'SMS-Bus rental renewal (' . $data['months'] . ' month(s))',
+                    'response' => json_encode(['sms_bus_rental_id' => $lockedRental->id]),
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
@@ -257,7 +275,7 @@ class SmsBusRentController extends Controller
             return response()->json(['success' => true, 'expires_at' => $rental->fresh()->expires_at?->toIso8601String()]);
         } catch (Throwable $e) {
             if ($transactionId && $e instanceof SmsBusRentRejectedException) {
-                $this->refundTransaction($transactionId, $request->user()->id, $amount, 'Rejected SMS-Bus rental renewal');
+                $this->refundTransaction($transactionId, $request->user()->id, $amount, 'Rejected SMS-Bus rental renewal', $rental->id);
                 $rental->update(['status' => 'active']);
             } elseif ($transactionId) {
                 $rental->update(['status' => 'needs_attention']);
@@ -382,6 +400,7 @@ class SmsBusRentController extends Controller
                         'status' => 'success',
                         'balance_after' => round((float) $wallet->balance + (float) $lockedRental->amount, 2),
                         'description' => $refundDescription,
+                        'response' => json_encode(['sms_bus_rental_id' => $lockedRental->id, 'refund_for' => 'cancellation']),
                         'created_at' => now(),
                         'updated_at' => now(),
                     ]);
@@ -423,13 +442,13 @@ class SmsBusRentController extends Controller
 
     private function refundFailedPurchase(SmsBusRental $rental): void
     {
-        $this->refundTransaction($rental->transaction_id, $rental->user_id, (float) $rental->amount, 'Failed SMS-Bus number rental');
+        $this->refundTransaction($rental->transaction_id, $rental->user_id, (float) $rental->amount, 'Failed SMS-Bus number rental', $rental->id);
         $rental->update(['status' => 'failed']);
     }
 
-    private function refundTransaction(int $transactionId, int $userId, float $amount, string $description): void
+    private function refundTransaction(int $transactionId, int $userId, float $amount, string $description, ?int $rentalId = null): void
     {
-        DB::transaction(function () use ($transactionId, $userId, $amount, $description) {
+        DB::transaction(function () use ($transactionId, $userId, $amount, $description, $rentalId) {
             $transaction = DB::table('transactions')->where('id', $transactionId)->lockForUpdate()->first();
             if (!$transaction || $transaction->status !== 'processing') return;
             $wallet = DB::table('wallets')->where('user_id', $userId)->lockForUpdate()->first();
@@ -446,6 +465,7 @@ class SmsBusRentController extends Controller
                 'status' => 'success',
                 'balance_after' => round((float) $wallet->balance + $amount, 2),
                 'description' => $description . ' [transaction #' . $transactionId . ']',
+                'response' => json_encode($rentalId ? ['sms_bus_rental_id' => $rentalId, 'refund_for' => $transactionId] : []),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
@@ -467,11 +487,4 @@ class SmsBusRentController extends Controller
         ], $rental->status === 'active' ? 200 : 202);
     }
 
-    private function exchangeRate(): float
-    {
-        $provider = \App\Models\Provider::where('api_identifier', 'smsbus')->first();
-        $rate = $provider ? \App\Models\Product::where('provider_id', $provider->id)
-            ->where('product_code', 'conversion_rate')->where('is_active', true)->value('client_price') : null;
-        return is_numeric($rate) && (float) $rate > 0 ? (float) $rate : 1500.0;
-    }
 }

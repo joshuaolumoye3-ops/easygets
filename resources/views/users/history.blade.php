@@ -15,13 +15,13 @@
     </div>
 
     <!-- Tabs -->
-    <div class="grid grid-cols-6 gap-1 px-2 sm:px-4 mb-6 bg-white py-4">
-        <button id="activationsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-green-800 text-white transition-colors">Activations</button>
+    <div class="grid grid-cols-2 gap-2 px-2 sm:grid-cols-3 sm:px-4 lg:grid-cols-6 mb-6 bg-white py-4">
+        <button id="activationsBtn" class="text-center py-2.5 px-2 rounded-full font-semibold text-[11px] sm:text-xs leading-tight bg-green-800 text-white transition-colors">One-Time Numbers</button>
+        <button id="rentalsBtn" class="text-center py-2.5 px-2 rounded-full font-semibold text-[11px] sm:text-xs leading-tight bg-gray-200 text-gray-600 transition-colors">Rentals</button>
         <button id="socialsBtn"     class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Socials</button>
         <button id="logsBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Logs</button>
         <button id="esimBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">eSIM</button>
         <button id="giftcardsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Giftcards</button>
-        <button id="rentalsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Rentals</button>
     </div>
 
     <div id="rentalsContent" class="space-y-4 px-4 transition-all duration-500 ease-in-out hidden">

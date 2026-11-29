@@ -369,6 +369,17 @@
                 <span>Logs Products</span>
             </a>
         </li>
+
+        <li class="menu-item">
+            <a class="nav-link {{ request()->is('app/admin/smsbus-rentals*') ? 'active' : '' }}" href="{{ route('admin.smsbus-rentals.index') }}">
+                <span class="nav-icon" style="color: #39c89a;">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h4"/>
+                    </svg>
+                </span>
+                <span>SMS-Bus Rentals</span>
+            </a>
+        </li>
     </ul>
 </nav>
 
