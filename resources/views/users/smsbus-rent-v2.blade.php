@@ -116,6 +116,19 @@
                 <div class="mt-5 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-xs leading-5 text-sky-800">The number remains active for the selected term. Incoming SMS will appear in My Rentals.</div>
 
                 <div id="purchaseError" class="mt-4 hidden rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert"></div>
+
+                <div class="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5" role="note">
+                    <div class="flex items-start gap-3">
+                        <div class="mt-0.5 flex h-8 w-8 flex-none items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 4.5l-7.1 12.3A2 2 0 0 0 4.9 20h14.2a2 2 0 0 0 1.7-3.2L13.7 4.5a2 2 0 0 0-3.4 0Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </div>
+                        <div class="min-w-0 text-xs leading-5 text-amber-900">
+                            <p>If the temporary number does not receive text messages, you can easily cancel it within <strong>20 minutes</strong> with no loss.</p>
+                            <p class="mt-1.5 font-semibold">To prevent number abuse, too many cancellations may result in your rental requests being restricted or banned.</p>
+                        </div>
+                    </div>
+                </div>
+
                 <label for="rentPin" class="mt-5 block text-sm font-bold text-slate-800">Transaction PIN</label>
                 <input id="rentPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••" class="mt-2 w-full rounded-xl border border-slate-300 px-4 py-3 text-center text-lg tracking-[0.7em] outline-none focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100">
             </section>

@@ -186,6 +186,8 @@ Route::middleware('auth')->group(function () {
         ->middleware(['check.user.not.blocked', 'throttle:30,1'])->name('smsbus-rent.messages');
     Route::post('/rent-number/{rental}/renew', [SmsBusRentController::class, 'renew'])
         ->middleware(['check.user.not.blocked', 'throttle:5,1'])->name('smsbus-rent.renew');
+    Route::post('/rent-number/{rental}/cancel', [SmsBusRentController::class, 'cancel'])
+        ->middleware(['check.user.not.blocked', 'throttle:5,1'])->name('smsbus-rent.cancel');
     Route::put('/rent-number/{rental}/remark', [SmsBusRentController::class, 'remark'])
         ->middleware(['check.user.not.blocked', 'throttle:10,1'])->name('smsbus-rent.remark');
 

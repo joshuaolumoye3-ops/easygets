@@ -50,6 +50,14 @@ class SmsBusRentService
         ]);
     }
 
+    public function cancel(string $providerOrderId): bool
+    {
+        $this->request('/v1/rent/cancel/order', [
+            'order_id' => $providerOrderId,
+        ]);
+        return true;
+    }
+
     private function request(string $path, array $parameters = []): array
     {
         $token = config('services.smsbus.token');

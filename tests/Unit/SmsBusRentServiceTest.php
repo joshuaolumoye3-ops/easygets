@@ -69,4 +69,32 @@ class SmsBusRentServiceTest extends TestCase
 
         (new SmsBusRentService())->areas();
     }
+
+    public function test_it_accepts_successful_rental_cancellation(): void
+    {
+        config(['services.smsbus.token' => 'test-token']);
+        Http::fake([
+            'https://api.sms-bus.com/v1/rent/cancel/order*' => Http::response([
+                'code' => 200,
+                'message' => 'Operation Success',
+                'data' => 'Cancel successful',
+            ]),
+        ]);
+
+        $this->assertTrue((new SmsBusRentService())->cancel('2667702625210000003'));
+    }
+
+    public function test_it_rejects_cancellation_after_sms_has_been_received(): void
+    {
+        config(['services.smsbus.token' => 'test-token']);
+        Http::fake([
+            'https://api.sms-bus.com/v1/rent/cancel/order*' => Http::response([
+                'code' => 50403,
+                'message' => 'Unable to cancel the order as the SMS has been received.',
+            ]),
+        ]);
+
+        $this->expectException(SmsBusRentRejectedException::class);
+        (new SmsBusRentService())->cancel('2667702625210000003');
+    }
 }
