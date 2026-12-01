@@ -6,7 +6,6 @@ use Monolog\Handler\SyslogUdpHandler;
 use Monolog\Processor\PsrLogMessageProcessor;
 
 return [
-
     /*
     |--------------------------------------------------------------------------
     | Default Log Channel
@@ -18,7 +17,9 @@ return [
     |
     */
 
-    'default' => env('LOG_CHANNEL', 'stack'),
+    'default' => is_writable(storage_path('logs'))
+        ? env('LOG_CHANNEL', 'stack')
+        : 'stderr',
 
     /*
     |--------------------------------------------------------------------------
@@ -51,7 +52,6 @@ return [
     */
 
     'channels' => [
-
         'stack' => [
             'driver' => 'stack',
             'channels' => explode(',', env('LOG_STACK', 'single')),
@@ -135,7 +135,5 @@ return [
             'days' => env('LOG_ALERTS_DAYS', 30),
             'replace_placeholders' => true,
         ],
-
     ],
-
 ];

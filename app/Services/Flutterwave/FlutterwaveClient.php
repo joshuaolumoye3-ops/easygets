@@ -5,7 +5,6 @@ namespace App\Services\Flutterwave;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Thin, defensive wrapper around the Flutterwave v3 REST API.
@@ -235,7 +234,6 @@ class FlutterwaveClient
     private function request(string $method, string $path, array $data = [], bool $mutating = false, int $timeout = 20): array
     {
         if ($this->secret === '') {
-            Log::critical('Flutterwave secret key is not configured (services.flutterwave.secret_key).');
             return $this->result(false, 0, 'Payment provider is not configured.');
         }
 
@@ -252,10 +250,8 @@ class FlutterwaveClient
                 ? $http->get($this->baseUrl . $path, $data)
                 : $http->post($this->baseUrl . $path, $data);
         } catch (ConnectionException $e) {
-            Log::warning('Flutterwave connection error', ['path' => $path, 'type' => class_basename($e)]);
             return $this->result(false, 0, 'Could not reach the payment provider.', null, $mutating);
         } catch (\Throwable $e) {
-            Log::error('Flutterwave client exception', ['path' => $path, 'type' => class_basename($e)]);
             return $this->result(false, 0, 'Unexpected payment provider error.', null, $mutating);
         }
 
@@ -263,10 +259,6 @@ class FlutterwaveClient
         $http    = $response->status();
         $ok      = $response->successful() && (($body['status'] ?? '') === 'success');
         $message = (string) ($body['message'] ?? ($ok ? 'OK' : 'Request failed'));
-
-        if (!$ok) {
-            Log::warning('Flutterwave API error', ['path' => $path, 'http' => $http, 'message' => $message]);
-        }
 
         // A 5xx on a state-changing call means we cannot know whether it was applied.
         $ambiguous = $mutating && !$ok && $http >= 500;
