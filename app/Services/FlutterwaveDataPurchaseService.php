@@ -162,11 +162,21 @@ class FlutterwaveDataPurchaseService
 
             return $this->result(false, 'failed', 'We could not start this purchase. Please try again.', 500);
         } catch (\Throwable $exception) {
+            $reserved = Transaction::where('reference', $reference)
+                ->where('user_id', $user->id)
+                ->where('type', 'data')
+                ->where('channel', 'Flutterwave')
+                ->first();
+
             Log::error('Flutterwave data purchase failed unexpectedly', [
                 'user_id' => $user->id,
                 'reference' => $reference,
                 'error_type' => class_basename($exception),
             ]);
+
+            if ($reserved && $reserved->status === 'pending') {
+                return $this->existingResult($reserved);
+            }
 
             return $this->result(false, 'failed', 'We could not confirm this purchase. Please check its status before trying again.', 500);
         }
