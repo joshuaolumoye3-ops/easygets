@@ -241,6 +241,7 @@ class FlutterwaveDataPurchaseService
                 'reference' => $reference,
                 'stage' => $stage,
                 'error_type' => class_basename($exception),
+                'error_code' => (string) $exception->getCode(),
             ]);
 
             if ($reserved && $reserved->status === 'pending') {
@@ -258,6 +259,8 @@ class FlutterwaveDataPurchaseService
             return $this->result(false, 'failed', 'We could not start this purchase. No provider request was sent. Please check your balance and try again.', 503, [
                 'transaction_reference' => $reference,
                 'diagnostic_stage' => $stage,
+                'diagnostic_type' => class_basename($exception),
+                'diagnostic_code' => (string) $exception->getCode(),
             ]);
         }
     }
