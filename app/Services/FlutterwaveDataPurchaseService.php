@@ -221,6 +221,7 @@ class FlutterwaveDataPurchaseService
             return $this->result(false, 'failed', 'We could not reserve your balance for this purchase. No provider request was sent.', 503, [
                 'transaction_reference' => $reference,
                 'diagnostic_stage' => $stage,
+                'diagnostic_type' => class_basename($exception),
                 'diagnostic_code' => (string) $exception->getCode(),
             ]);
         } catch (\Throwable $exception) {
