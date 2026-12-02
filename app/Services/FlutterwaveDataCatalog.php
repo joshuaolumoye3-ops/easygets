@@ -71,6 +71,7 @@ class FlutterwaveDataCatalog
                 $billerCode = (string) $biller['biller_code'];
                 $itemCode = (string) $item['item_code'];
                 $name = trim((string) ($item['short_name'] ?? $item['name']));
+                $validity = trim((string) ($item['validity_period'] ?? ''));
                 $plans[] = [
                     'product_code' => $billerCode . '_' . $itemCode,
                     'biller_code' => $billerCode,
@@ -79,7 +80,7 @@ class FlutterwaveDataCatalog
                     'network' => $network,
                     'name' => $name,
                     'api_price' => round((float) $amount, 2),
-                    'plan_type' => $this->planType($name),
+                    'plan_type' => $this->planType($name, $validity),
                 ];
             }
         }
@@ -125,27 +126,27 @@ class FlutterwaveDataCatalog
         return null;
     }
 
-    private function planType(string $name): string
+    private function planType(string $name, string $validity = ''): string
     {
-        $name = strtolower($name);
+        $name = strtolower(trim($validity . ' ' . $name));
         foreach ([
-            'yearly' => ['365 day', '12 months', 'annual'],
-            'quarterly' => ['120 day', '90 day', '4 months', '3 months'],
-            'bi-monthly' => ['60 day', '2 months'],
-            'monthly' => ['30 day', 'monthly'],
-            'weekly' => ['7 day', 'weekly'],
-            '3-day' => ['3 day'],
-            '2-day' => ['2 day'],
-            'daily' => ['1 day', 'daily'],
+            'Yearly' => ['365 day', '12 month', 'annual', 'yearly'],
+            'Quarterly' => ['120 day', '90 day', '4 month', '3 month', 'quarterly'],
+            'Bi-Monthly' => ['60 day', '2 month', 'bi-monthly'],
+            'Monthly' => ['30 day', 'monthly'],
+            'Weekly' => ['7 day', 'weekly'],
+            '3-Day' => ['3 day'],
+            '2-Day' => ['2 day'],
+            'Daily' => ['1 day', 'daily'],
         ] as $type => $terms) {
             foreach ($terms as $term) {
                 if (str_contains($name, $term)) {
-                    return ucfirst($type);
+                    return $type;
                 }
             }
         }
 
-        return 'Other';
+        return 'Data bundles';
     }
 
     private function failure(string $message): array

@@ -12,6 +12,7 @@ use App\Helpers\DemmyPayHelper;
 use App\Helpers\PinHelper;
 use App\Models\Product;
 use App\Models\Provider;
+use App\Models\Service;
 use App\Services\FlutterwaveDataCatalog;
 use App\Services\FlutterwaveDataPurchaseService;
 use Illuminate\Support\Str;
@@ -22,13 +23,62 @@ class DataController extends Controller
 public function showData(FlutterwaveDataCatalog $catalog)
 {
     $catalogResult = $catalog->plans();
-    $provider = Provider::where('api_identifier', 'flutterwave-data')->first();
-    $products = $provider
-        ? Product::where('provider_id', $provider->id)->where('is_active', true)->get()->keyBy('product_code')
-        : collect();
+    $dataService = Service::where('slug', 'data')->first();
+    $provider = $dataService
+        ? Provider::firstOrCreate(
+            ['api_identifier' => 'flutterwave-data'],
+            [
+                'service_id' => $dataService->id,
+                'name' => 'Flutterwave Data',
+            ]
+        )
+        : null;
+    $products = collect();
     $structured = [];
 
-    if ($catalogResult['ok']) {
+    if ($catalogResult['ok'] && $provider) {
+        $markupPercent = max(0, (float) config('services.flutterwave.data_markup_percent', 0));
+
+        foreach ($catalogResult['plans'] as $plan) {
+            $product = Product::firstOrNew([
+                'provider_id' => $provider->id,
+                'product_code' => $plan['product_code'],
+            ]);
+
+            if (!$product->exists) {
+                $product->fill([
+                    'product_sno' => $plan['biller_code'],
+                    'product_id' => $plan['item_code'],
+                    'name' => $plan['name'],
+                    'category' => strtoupper($plan['network']),
+                    'api_price' => $plan['api_price'],
+                    'client_price' => round($plan['api_price'] * (1 + ($markupPercent / 100)), 2),
+                    'is_active' => true,
+                ])->save();
+            } else {
+                $product->fill([
+                    'product_sno' => $plan['biller_code'],
+                    'product_id' => $plan['item_code'],
+                    'name' => $plan['name'],
+                    'category' => strtoupper($plan['network']),
+                    'api_price' => $plan['api_price'],
+                ]);
+
+                if ($product->client_price === null) {
+                    $product->client_price = round($plan['api_price'] * (1 + ($markupPercent / 100)), 2);
+                }
+
+                if ($product->isDirty()) {
+                    $product->save();
+                }
+            }
+        }
+
+        $products = Product::where('provider_id', $provider->id)
+            ->where('is_active', true)
+            ->get()
+            ->keyBy('product_code');
+
         $networkIds = ['mtn' => '01', 'glo' => '02', 'airtel' => '03', '9mobile' => '04'];
         foreach ($catalogResult['plans'] as $plan) {
             $product = $products->get($plan['product_code']);
@@ -36,7 +86,7 @@ public function showData(FlutterwaveDataCatalog $catalog)
                 continue;
             }
 
-            $network = $plan['network'] === '9mobile' ? 'm_9mobile' : ucfirst($plan['network']);
+            $network = $plan['network'];
             $networkKey = $plan['network'];
             $structured[$network] ??= [[
                 'ID' => $networkIds[$networkKey],

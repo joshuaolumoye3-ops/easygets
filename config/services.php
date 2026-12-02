@@ -60,6 +60,7 @@ return [
         'max_single_payout'            => (float) env('FLW_MAX_SINGLE_PAYOUT', 1000000),
         'payout_auto'                  => (bool) env('FLW_PAYOUT_AUTO', true),
         'payout_require_name_match'    => (bool) env('FLW_PAYOUT_REQUIRE_NAME_MATCH', false),
+        'data_markup_percent'          => max(0, (float) env('FLW_DATA_MARKUP_PERCENT', 0)),
     ],
         'korapay' => [
         'public_key'        => env('KORAPAY_PUBLIC_KEY'),
