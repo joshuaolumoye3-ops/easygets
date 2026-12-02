@@ -18,6 +18,7 @@ return [
     */
 
     'default' => is_writable(storage_path('logs'))
+        && (!file_exists(storage_path('logs/laravel.log')) || is_writable(storage_path('logs/laravel.log')))
         ? env('LOG_CHANNEL', 'stack')
         : 'stderr',
 

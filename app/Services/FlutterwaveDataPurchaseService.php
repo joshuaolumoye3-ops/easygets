@@ -31,23 +31,27 @@ class FlutterwaveDataPurchaseService
         bool $useReferral,
         string $clientToken
     ): array {
+        $stage = 'input_validation';
         $reference = 'DATA_' . $user->id . '_' . str_replace('-', '', $clientToken);
         $recipient = DemmyPayHelper::normalizeNigerianPhone($phone);
         if (!$recipient) {
             return $this->result(false, 'failed', 'Please enter a valid Nigerian phone number.', 422);
         }
 
+        $stage = 'provider_lookup';
         $provider = Provider::where('api_identifier', 'flutterwave-data')->first();
         if (!$provider) {
             return $this->result(false, 'failed', 'The data service is not configured.', 503);
         }
 
+        $stage = 'catalog_lookup';
         $plan = $this->catalog->findPlan($productCode);
         if (!$plan || $plan['network'] !== strtolower($network)) {
             return $this->result(false, 'failed', 'The selected data plan is unavailable for that network. Refresh the plans and try again.', 422);
         }
 
         try {
+            $stage = 'wallet_reservation';
             $reservation = DB::transaction(function () use ($user, $provider, $plan, $recipient, $useReferral, $reference) {
                 $existing = Transaction::where('reference', $reference)
                     ->where('user_id', $user->id)
@@ -124,6 +128,7 @@ class FlutterwaveDataPurchaseService
                 return $reservation['error'];
             }
 
+            $stage = 'provider_submission';
             $providerResult = $this->flutterwave->createBillPayment(
                 $plan['biller_code'],
                 $plan['item_code'],
@@ -142,10 +147,12 @@ class FlutterwaveDataPurchaseService
                 ? $this->statusByMerchantReference($reference)
                 : ($providerResult['ambiguous'] ? 'pending' : 'failed');
             if ($providerStatus === 'pending' && $providerReference !== '') {
+                $stage = 'provider_status_check';
                 $statusResult = $this->flutterwave->billPaymentStatus($providerReference);
                 $providerStatus = $this->statusFrom($statusResult['data'] ?? null);
             }
 
+            $stage = 'finalize_reservation';
             return $this->finalizeReservation($user, $reference, $providerStatus);
         } catch (QueryException $exception) {
             if ((string) $exception->getCode() === '23000') {
@@ -157,6 +164,7 @@ class FlutterwaveDataPurchaseService
             Log::error('Flutterwave data purchase reservation failed', [
                 'user_id' => $user->id,
                 'reference' => $reference,
+                'stage' => $stage,
                 'error_type' => class_basename($exception),
             ]);
 
@@ -171,6 +179,7 @@ class FlutterwaveDataPurchaseService
             Log::error('Flutterwave data purchase failed unexpectedly', [
                 'user_id' => $user->id,
                 'reference' => $reference,
+                'stage' => $stage,
                 'error_type' => class_basename($exception),
             ]);
 

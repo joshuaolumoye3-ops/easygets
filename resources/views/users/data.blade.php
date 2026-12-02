@@ -70,7 +70,7 @@
                     Choose a Package
                 </div>
                 <input type="hidden" name="data_plan" id="packageInput">
-                <input type="hidden" name="amount"    id="amountInput">
+                <input type="hidden" id="amountInput">
             </div>
 
             {{-- Recipient --}}
@@ -687,7 +687,6 @@ document.addEventListener('DOMContentLoaded', function () {
         formData.append('network',              networkInput.value);
         formData.append('data_plan',            packageInput.value);
         formData.append('recipient',            recipientInput.value);
-        formData.append('amount',               amountInput.value);
         formData.append('pin',                  pin);
         formData.append('client_token',          createDataClientToken());
 
