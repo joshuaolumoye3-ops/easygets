@@ -52,7 +52,8 @@ class FlutterwaveDataPurchaseService
 
         try {
             $stage = 'wallet_reservation';
-            $reservation = DB::transaction(function () use ($user, $provider, $plan, $recipient, $useReferral, $reference) {
+            $reservation = DB::transaction(function () use ($user, $provider, $plan, $recipient, $useReferral, $reference, &$stage) {
+                $stage = 'existing_purchase_lookup';
                 $existing = Transaction::where('reference', $reference)
                     ->where('user_id', $user->id)
                     ->lockForUpdate()
@@ -61,6 +62,7 @@ class FlutterwaveDataPurchaseService
                     return ['existing' => $this->existingResult($existing)];
                 }
 
+                $stage = 'product_lookup';
                 $product = Product::where('provider_id', $provider->id)
                     ->where('product_code', $plan['product_code'])
                     ->where('is_active', true)
@@ -75,12 +77,14 @@ class FlutterwaveDataPurchaseService
                     return ['error' => $this->result(false, 'failed', 'The price of this data plan has changed. Please refresh the plans and try again.', 409)];
                 }
 
+                $stage = 'user_wallet_lock';
                 $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
                 $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->first();
-                if (!$wallet) {
+                if (!$lockedUser || !$wallet) {
                     return ['error' => $this->result(false, 'failed', 'Your wallet could not be accessed. Please contact support.', 500)];
                 }
 
+                $stage = 'balance_split';
                 $amount = round((float) $product->client_price, 2);
                 $split = $useReferral && $lockedUser && ReferralBalanceHelper::isEligible($lockedUser)
                     ? ReferralBalanceHelper::calculate($lockedUser, $wallet, $amount)
@@ -99,7 +103,36 @@ class FlutterwaveDataPurchaseService
                     ])];
                 }
 
-                $deducted = ReferralBalanceHelper::apply($lockedUser, $wallet, $amount);
+                $referralDeduction = round((float) $split['referral_deduction'], 2);
+                $walletDeduction = round((float) $split['wallet_deduction'], 2);
+
+                if ($referralDeduction > 0) {
+                    $stage = 'referral_balance_deduction';
+                    $updated = DB::table('users')
+                        ->where('id', $lockedUser->id)
+                        ->where('referral_balance', '>=', $referralDeduction)
+                        ->decrement('referral_balance', $referralDeduction, ['updated_at' => now()]);
+                    if ($updated !== 1) {
+                        throw new \RuntimeException('Referral balance changed during reservation.');
+                    }
+                }
+
+                if ($walletDeduction > 0) {
+                    $stage = 'wallet_balance_deduction';
+                    $updated = DB::table('wallets')
+                        ->where('id', $wallet->id)
+                        ->where('balance', '>=', $walletDeduction)
+                        ->decrement('balance', $walletDeduction, ['updated_at' => now()]);
+                    if ($updated !== 1) {
+                        throw new \RuntimeException('Wallet balance changed during reservation.');
+                    }
+                }
+
+                $deducted = [
+                    'referral_deduction' => $referralDeduction,
+                    'wallet_deduction' => $walletDeduction,
+                ];
+                $stage = 'transaction_insert';
                 $transaction = Transaction::create([
                     'reference' => $reference,
                     'user_id' => $lockedUser->id,
@@ -111,7 +144,7 @@ class FlutterwaveDataPurchaseService
                     'amount' => $amount,
                     'status' => 'pending',
                     'description' => 'Flutterwave data purchase: ' . $plan['name'],
-                    'balance_after' => (float) $wallet->fresh()->balance,
+                    'balance_after' => round((float) $wallet->balance - $walletDeduction, 2),
                     'response' => array_merge(
                         $this->transactionResponse($plan, '', 'submitting', $deducted),
                         ['recipient' => $recipient, 'network' => strtoupper($network)]
@@ -182,11 +215,13 @@ class FlutterwaveDataPurchaseService
                 'reference' => $reference,
                 'stage' => $stage,
                 'error_type' => class_basename($exception),
+                'error_code' => (string) $exception->getCode(),
             ]);
 
-            return $this->result(false, 'failed', 'We could not start this purchase. No provider request was sent. Please check your balance and try again.', 503, [
+            return $this->result(false, 'failed', 'We could not reserve your balance for this purchase. No provider request was sent.', 503, [
                 'transaction_reference' => $reference,
                 'diagnostic_stage' => $stage,
+                'diagnostic_code' => (string) $exception->getCode(),
             ]);
         } catch (\Throwable $exception) {
             $reserved = null;
