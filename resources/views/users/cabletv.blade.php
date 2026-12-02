@@ -254,6 +254,7 @@ function toggleLoading(show) {
 
 <script>
     const plans = @json($plans);
+    const catalogUnavailable = @json($catalogUnavailable ?? false);
 
     const modalShow = (modal) => {
         modal.classList.remove('hidden');
@@ -277,7 +278,19 @@ function toggleLoading(show) {
     document.getElementById('openServiceProvider').addEventListener('click', () => {
         const list = document.getElementById('serviceProviderList');
         list.innerHTML = '';
-        Object.keys(plans).forEach(provider => {
+        const providers = Object.keys(plans || {});
+        if (providers.length === 0) {
+            const emptyState = document.createElement('li');
+            emptyState.textContent = catalogUnavailable
+                ? 'TV providers are temporarily unavailable. Please try again shortly.'
+                : 'No TV packages are available right now.';
+            emptyState.className = 'p-4 text-center text-gray-500';
+            list.appendChild(emptyState);
+            modalShow(document.getElementById('serviceProviderModal'));
+            return;
+        }
+
+        providers.forEach(provider => {
             const btn = document.createElement('button');
             btn.textContent = provider;
             btn.className = 'block w-full text-left px-4 py-2 border-b hover:bg-gray-100';

@@ -436,7 +436,50 @@ class CableController extends Controller
     public function showCableTV(FlutterwaveCableCatalog $catalog)
     {
         $catalogResult = $catalog->plans();
-        $provider = Provider::where('api_identifier', 'flutterwave-cable')->first();
+        $service = \App\Models\Service::where('slug', 'cable')->first();
+        $provider = $service
+            ? Provider::firstOrCreate(
+                ['api_identifier' => 'flutterwave-cable'],
+                ['service_id' => $service->id, 'name' => 'Flutterwave Cable TV']
+            )
+            : null;
+
+        if ($catalogResult['ok'] && $provider) {
+            foreach ($catalogResult['plans'] as $plan) {
+                $product = Product::firstOrNew([
+                    'provider_id' => $provider->id,
+                    'product_code' => $plan['product_code'],
+                ]);
+
+                if (!$product->exists) {
+                    $product->fill([
+                        'product_sno' => $plan['biller_code'],
+                        'product_id' => $plan['item_code'],
+                        'name' => $plan['name'],
+                        'category' => strtoupper($plan['provider']),
+                        'api_price' => $plan['api_price'],
+                        'client_price' => $plan['api_price'],
+                        'is_active' => true,
+                    ])->save();
+                } else {
+                    $product->fill([
+                        'product_sno' => $plan['biller_code'],
+                        'product_id' => $plan['item_code'],
+                        'name' => $plan['name'],
+                        'category' => strtoupper($plan['provider']),
+                        'api_price' => $plan['api_price'],
+                    ]);
+
+                    if ($product->client_price === null) {
+                        $product->client_price = $plan['api_price'];
+                    }
+                    if ($product->isDirty()) {
+                        $product->save();
+                    }
+                }
+            }
+        }
+
         $products = $provider
             ? Product::where('provider_id', $provider->id)->where('is_active', true)->get()->keyBy('product_code')
             : collect();

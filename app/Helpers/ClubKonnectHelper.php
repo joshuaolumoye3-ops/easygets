@@ -83,36 +83,39 @@ class ClubKonnectHelper
      */
     public static function getElectricityDiscos(): array
     {
-        // V2 endpoint returns numeric ELECTRIC_COMPANY codes (e.g. "07")
-        $endpoint = 'APIElectricityDiscosV2.asp';
+        foreach (['APIElectricityDiscosV2.asp', 'APIElectricityDiscosV1.asp'] as $endpoint) {
+            try {
+                $response = Http::timeout(15)
+                    ->withoutVerifying()
+                    ->acceptJson()
+                    ->get(self::getBaseUrl() . '/' . $endpoint, self::credentials());
 
-        try {
-            $response = Http::timeout(15)
-                ->withoutVerifying()
-                ->acceptJson()
-                ->get(self::getBaseUrl() . '/' . $endpoint, self::credentials()); // Pass full credentials, not just UserID
+                if (!$response->successful()) {
+                    Log::warning('ClubKonnect: electricity catalog endpoint failed', [
+                        'endpoint' => $endpoint,
+                        'http_status' => $response->status(),
+                    ]);
+                    continue;
+                }
 
-            if ($response->successful()) {
                 $data = $response->json();
+                if (!is_array($data)) {
+                    continue;
+                }
 
-                Log::info('ClubKonnect: getElectricityDiscos raw response', [
-                    'keys'   => is_array($data) ? array_keys($data) : 'not-array',
-                    'sample' => is_array($data) ? array_slice($data, 0, 2) : $data,
+                $companies = $data['ELECTRIC_COMPANY'] ?? $data;
+                if (is_array($companies) && $companies !== []) {
+                    return $companies;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('ClubKonnect: electricity catalog request failed', [
+                    'endpoint' => $endpoint,
+                    'error_type' => class_basename($e),
                 ]);
-
-                return $data['ELECTRIC_COMPANY'] ?? (is_array($data) ? $data : []);
             }
-
-            Log::warning('ClubKonnect: getElectricityDiscos non-success', [
-                'http_status' => $response->status(),
-                'body'        => substr($response->body(), 0, 500),
-            ]);
-            return [];
-
-        } catch (\Exception $e) {
-            Log::error('ClubKonnect: getElectricityDiscos exception', ['error' => $e->getMessage()]);
-            return [];
         }
+
+        return [];
     }
 
     /**
