@@ -161,22 +161,46 @@ class FlutterwaveDataPurchaseService
                     return $this->existingResult($existing);
                 }
             }
-            Log::error('Flutterwave data purchase reservation failed', [
+
+            if (in_array($stage, ['provider_submission', 'provider_status_check', 'finalize_reservation'], true)) {
+                $this->safeLog('Flutterwave data purchase reconciliation deferred', [
+                    'user_id' => $user->id,
+                    'reference' => $reference,
+                    'stage' => $stage,
+                    'error_type' => class_basename($exception),
+                ]);
+
+                return $this->result(true, 'processing', 'We could not confirm the provider result yet. Do not submit another purchase; check this transaction status.', 202, [
+                    'transaction_reference' => $reference,
+                    'status_url' => route('data.purchase.status', ['reference' => $reference]),
+                    'diagnostic_stage' => $stage,
+                ]);
+            }
+
+            $this->safeLog('Flutterwave data purchase reservation failed', [
                 'user_id' => $user->id,
                 'reference' => $reference,
                 'stage' => $stage,
                 'error_type' => class_basename($exception),
             ]);
 
-            return $this->result(false, 'failed', 'We could not start this purchase. Please try again.', 500);
+            return $this->result(false, 'failed', 'We could not start this purchase. No provider request was sent. Please check your balance and try again.', 503, [
+                'transaction_reference' => $reference,
+                'diagnostic_stage' => $stage,
+            ]);
         } catch (\Throwable $exception) {
-            $reserved = Transaction::where('reference', $reference)
-                ->where('user_id', $user->id)
-                ->where('type', 'data')
-                ->where('channel', 'Flutterwave')
-                ->first();
+            $reserved = null;
+            try {
+                $reserved = Transaction::where('reference', $reference)
+                    ->where('user_id', $user->id)
+                    ->where('type', 'data')
+                    ->where('channel', 'Flutterwave')
+                    ->first();
+            } catch (\Throwable) {
+                // Preserve an unknown outcome rather than inviting a duplicate submission.
+            }
 
-            Log::error('Flutterwave data purchase failed unexpectedly', [
+            $this->safeLog('Flutterwave data purchase failed unexpectedly', [
                 'user_id' => $user->id,
                 'reference' => $reference,
                 'stage' => $stage,
@@ -187,7 +211,18 @@ class FlutterwaveDataPurchaseService
                 return $this->existingResult($reserved);
             }
 
-            return $this->result(false, 'failed', 'We could not confirm this purchase. Please check its status before trying again.', 500);
+            if (in_array($stage, ['provider_submission', 'provider_status_check', 'finalize_reservation'], true)) {
+                return $this->result(true, 'processing', 'We could not confirm the provider result yet. Do not submit another purchase; check this transaction status.', 202, [
+                    'transaction_reference' => $reference,
+                    'status_url' => route('data.purchase.status', ['reference' => $reference]),
+                    'diagnostic_stage' => $stage,
+                ]);
+            }
+
+            return $this->result(false, 'failed', 'We could not start this purchase. No provider request was sent. Please check your balance and try again.', 503, [
+                'transaction_reference' => $reference,
+                'diagnostic_stage' => $stage,
+            ]);
         }
     }
 
@@ -411,6 +446,15 @@ class FlutterwaveDataPurchaseService
     private function result(bool $success, string $status, string $message, int $http, array $data = []): array
     {
         return ['success' => $success, 'status' => $status, 'message' => $message, 'http' => $http, 'data' => $data];
+    }
+
+    private function safeLog(string $message, array $context): void
+    {
+        try {
+            Log::error($message, $context);
+        } catch (\Throwable) {
+            // Logging must never replace the purchase result or trigger a duplicate retry.
+        }
     }
 
     private function processingResult(Transaction $transaction): array
