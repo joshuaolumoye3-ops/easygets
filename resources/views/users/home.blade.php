@@ -481,31 +481,31 @@
         <div class="bg-white rounded-xl p-4 shadow-sm">
             <div class="grid grid-cols-4 gap-x-4 gap-y-6 text-center">
                 <a href="data" class="flex flex-col items-center space-y-2">
-                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="assets/wifi.svg" class="w-8 h-8" alt=""></div>
+                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/wifi.svg') }}" class="w-8 h-8" alt=""></div>
                     <span class="text-xs font-medium text-gray-700">Data</span>
                 </a>
                 <a href="airtime" class="flex flex-col items-center space-y-2">
-                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="assets/phone.svg" class="w-8 h-8" alt=""></div>
+                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/phone.svg') }}" class="w-8 h-8" alt=""></div>
                     <span class="text-xs font-medium text-gray-700">Airtime</span>
                 </a>
                 <a href="electricity" class="flex flex-col items-center space-y-2">
-                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="assets/electricity.svg" class="w-8 h-8" alt=""></div>
+                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/electricity.svg') }}" class="w-8 h-8" alt=""></div>
                     <span class="text-xs font-medium text-gray-700">Electricity</span>
                 </a>
                 <a href="cabletv" class="flex flex-col items-center space-y-2">
-                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="assets/tv.svg" class="w-8 h-8" alt=""></div>
+                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/tv.svg') }}" class="w-8 h-8" alt=""></div>
                     <span class="text-xs font-medium text-gray-700">TV/Cable</span>
                 </a>
                 <a href="esim" class="flex flex-col items-center space-y-2">
-                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="assets/e-sim.svg" class="w-8 h-8" alt=""></div>
+                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/e-sim.svg') }}" class="w-8 h-8" alt=""></div>
                     <span class="text-xs font-medium text-gray-700">eSim</span>
                 </a>
                 <a href="logs" class="flex flex-col items-center space-y-2">
-                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="assets/sim-icon.svg" class="w-8 h-8" alt=""></div>
+                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/sim-icon.svg') }}" class="w-8 h-8" alt=""></div>
                     <span class="text-xs font-medium text-gray-700">Logs</span>
                 </a>
                 <a href="more-services" class="flex flex-col items-center space-y-2">
-                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="assets/more.svg" class="w-8 h-8" alt=""></div>
+                    <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/more.svg') }}" class="w-8 h-8" alt=""></div>
                     <span class="text-xs font-medium text-gray-700">Others</span>
                 </a>
             </div>

@@ -4,7 +4,7 @@
 <div class="flex flex-col items-center justify-center min-h-screen px-4 py-12 bg-white" style="font-family: 'Inter', sans-serif;">
     <div class="w-full max-w-sm mx-auto">
         <div class="flex justify-center mb-6">
-            <img src="/easygets-logo.jpg" alt="Logo" class="w-36 h-36 rounded-full" />
+            <img src="{{ asset('easygets-logo.jpg') }}" alt="Logo" class="w-36 h-36 rounded-full" />
         </div>
         <div class="text-center mb-8">
             <h1 class="text-3xl font-bold text-gray-900">Verify OTP</h1>
