@@ -50,7 +50,7 @@ class FlutterwaveBillPaymentsTest extends TestCase
         );
     }
 
-    public function test_bill_payment_sends_server_supplied_details_once_and_status_can_be_polled(): void
+    public function test_bill_payment_sends_documented_details_once_and_status_can_be_polled(): void
     {
         Http::fake([
             'api.flutterwave.com/v3/billers/BIL108/items/MD142/payment' => Http::response([
@@ -65,7 +65,7 @@ class FlutterwaveBillPaymentsTest extends TestCase
 
         $client = new FlutterwaveClient;
         $payment = $client->createBillPayment(
-            'BIL108', 'MD142', '+2348012345678', 200, 'DATA-REF-123456', 'MTN 200 MB DATA BUNDLE'
+            'BIL108', 'MD142', '+2348012345678', 200, 'DATA-REF-123456'
         );
         $status = $client->billPaymentStatus('DATA-REF-123456');
 
@@ -78,7 +78,7 @@ class FlutterwaveBillPaymentsTest extends TestCase
             && $request['customer_id'] === '+2348012345678'
             && (float) $request['amount'] === 200.0
             && $request['reference'] === 'DATA-REF-123456'
-            && $request['type'] === 'MTN 200 MB DATA BUNDLE'
+            && ! isset($request->data()['type'])
         );
         Http::assertSent(fn (Request $request) => $request->method() === 'GET'
             && str_starts_with($request->url(), 'https://api.flutterwave.com/v3/bills/DATA-REF-123456')

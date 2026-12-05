@@ -169,7 +169,7 @@ class FlutterwaveDataPurchaseService
                 '+' . $recipient,
                 (float) $plan['api_price'],
                 $reference,
-                $plan['type'],
+                null,
                 'NG'
             );
 
