@@ -151,6 +151,7 @@ class FlutterwaveDataPurchaseService
                     ),
                 ]);
 
+                $stage = 'reservation_commit';
                 return ['transaction_id' => $transaction->id];
             }, 3);
 
@@ -242,6 +243,9 @@ class FlutterwaveDataPurchaseService
                 'stage' => $stage,
                 'error_type' => class_basename($exception),
                 'error_code' => (string) $exception->getCode(),
+                'error_message' => substr($exception->getMessage(), 0, 500),
+                'exception_file' => basename($exception->getFile()),
+                'exception_line' => $exception->getLine(),
             ]);
 
             if ($reserved && $reserved->status === 'pending') {
