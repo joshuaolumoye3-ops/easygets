@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\OtpMail;
 use App\Models\User;
 use App\Models\EmailOtp;
+use App\Rules\RejectDisposableEmailDomain;
 use App\Services\ReferralService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -20,12 +21,6 @@ use Illuminate\Support\Facades\RateLimiter;
 
 class RegisterController extends Controller
 {
-    private const DISPOSABLE_DOMAINS = [
-        'tempmail.com', '10minutemail.com', 'guerrillamail.com', 'mailinator.com',
-        'throwaway.email', 'temp-mail.org', 'sharklasers.com', 'grr.la', 'yopmail.com',
-        'fakeinbox.com', 'trashmail.com', 'mytrashmail.com', 'spam4.me', 'temp-email.mobi',
-    ];
-
     private const BOT_USERNAME_PATTERNS = [
         '/^(admin|test|bot|fake|dummy|user\d{3,}|bot\d+)/i',
         '/^[a-z]{1,3}\d{5,}$/',
@@ -68,13 +63,15 @@ class RegisterController extends Controller
             'username'      => 'required|string|max:50|regex:/^[a-zA-Z0-9_-]+$/',
             'first_name'    => 'required|string|max:100',
             'last_name'     => 'required|string|max:100',
-            'email'         => 'required|email|max:255',
-            'phone_number'  => 'nullable|string|max:20',
+            'email'         => ['required', 'email', 'max:255', new RejectDisposableEmailDomain()],
+            'phone_number'  => ['required', 'string', 'max:20', 'regex:/^\+?[0-9\s().-]{7,20}$/'],
             'password'      => 'required|string|min:6|confirmed',
             'referral_code' => 'nullable|string|max:50',
         ], [
             'username.regex' => 'Username can only contain letters, numbers, underscores, and hyphens.',
             'password.min'   => 'Password must be at least 6 characters.',
+            'phone_number.required' => 'A phone number is required.',
+            'phone_number.regex' => 'Please enter a valid phone number.',
         ]);
 
         // ── REFERRAL CODE VALIDATION ──────────────────────────────
@@ -105,14 +102,6 @@ class RegisterController extends Controller
 
         if ($this->isSuspiciousNameCombination($validated)) {
             return back()->withErrors(['username' => 'Please provide a valid username.'])->withInput();
-        }
-
-        if ($this->isDisposableEmail($validated['email'])) {
-            return back()->withErrors(['email' => 'Disposable emails are not allowed.'])->withInput();
-        }
-
-        if ($this->hasSuspiciousEmailPattern($validated['email'])) {
-            return back()->withErrors(['email' => 'Please use a valid email address.'])->withInput();
         }
 
         // ── UNIQUENESS CHECKS ─────────────────────────────────────
@@ -232,20 +221,6 @@ class RegisterController extends Controller
     }
 
     // ── SECURITY HELPERS ──────────────────────────────────────
-
-    private function isDisposableEmail(string $email): bool
-    {
-        $domain = strtolower(substr(strrchr($email, '@'), 1));
-        return in_array($domain, self::DISPOSABLE_DOMAINS);
-    }
-
-    private function hasSuspiciousEmailPattern(string $email): bool
-    {
-        if (preg_match('/^[0-9]{5,}/', $email)) return true;
-        if (preg_match('/(.)\1{3,}/', $email)) return true;
-        if (substr_count($email, '.') > 2) return true;
-        return false;
-    }
 
     private function isSuspiciousNameCombination(array $validated): bool
     {
