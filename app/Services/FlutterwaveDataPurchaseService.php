@@ -176,18 +176,28 @@ class FlutterwaveDataPurchaseService
             $providerData = is_array($providerResult['data'] ?? null) ? $providerResult['data'] : [];
             $providerReference = (string) ($providerData['tx_ref'] ?? '');
             $this->saveProviderReference($user, $reference, $providerReference, $providerResult);
+            $providerDiagnostic = [
+                'submission_http_status' => (int) ($providerResult['http'] ?? 0),
+                'submission_message' => $this->safeProviderMessage((string) ($providerResult['message'] ?? '')),
+                'provider_reference' => $providerReference ?: null,
+            ];
 
             $providerStatus = $providerResult['ok']
-                ? $this->statusByMerchantReference($reference)
+                ? $this->statusByMerchantReference($reference, $providerDiagnostic)
                 : ($providerResult['ambiguous'] ? 'pending' : 'failed');
             if ($providerStatus === 'pending' && $providerReference !== '') {
                 $stage = 'provider_status_check';
                 $statusResult = $this->flutterwave->billPaymentStatus($providerReference);
                 $providerStatus = $this->statusFrom($statusResult['data'] ?? null);
+                $statusData = is_array($statusResult['data'] ?? null) ? $statusResult['data'] : [];
+                $providerDiagnostic['status_http_status'] = (int) ($statusResult['http'] ?? 0);
+                $providerDiagnostic['status'] = $this->safeProviderMessage((string) ($statusData['status'] ?? ''));
+                $providerDiagnostic['status_response_code'] = $this->safeProviderMessage((string) ($statusData['response_code'] ?? ''));
+                $providerDiagnostic['status_message'] = $this->safeProviderMessage((string) ($statusData['message'] ?? $statusData['complete_message'] ?? $statusResult['message'] ?? ''));
             }
 
             $stage = 'finalize_reservation';
-            return $this->finalizeReservation($user, $reference, $providerStatus);
+            return $this->finalizeReservation($user, $reference, $providerStatus, $providerDiagnostic);
         } catch (QueryException $exception) {
             if ((string) $exception->getCode() === '23000') {
                 $existing = Transaction::where('reference', $reference)->where('user_id', $user->id)->first();
@@ -284,12 +294,18 @@ class FlutterwaveDataPurchaseService
             return $this->existingResult($transaction);
         }
 
-        $providerStatus = $this->statusByMerchantReference($reference);
+        $providerDiagnostic = [];
+        $providerStatus = $this->statusByMerchantReference($reference, $providerDiagnostic);
         if ($providerStatus === 'pending') {
             $providerTxRef = (string) ($transaction->response['flutterwave_tx_ref'] ?? '');
             if ($providerTxRef !== '') {
                 $status = $this->flutterwave->billPaymentStatus($providerTxRef);
                 $providerStatus = $this->statusFrom($status['data'] ?? null);
+                $statusData = is_array($status['data'] ?? null) ? $status['data'] : [];
+                $providerDiagnostic['status_http_status'] = (int) ($status['http'] ?? 0);
+                $providerDiagnostic['status'] = $this->safeProviderMessage((string) ($statusData['status'] ?? ''));
+                $providerDiagnostic['status_response_code'] = $this->safeProviderMessage((string) ($statusData['response_code'] ?? ''));
+                $providerDiagnostic['status_message'] = $this->safeProviderMessage((string) ($statusData['message'] ?? $statusData['complete_message'] ?? $status['message'] ?? ''));
             }
         }
 
@@ -299,7 +315,7 @@ class FlutterwaveDataPurchaseService
             ]);
         }
 
-        return $this->finalizeReservation($user, $reference, $providerStatus);
+        return $this->finalizeReservation($user, $reference, $providerStatus, $providerDiagnostic);
     }
 
     private function saveProviderReference(User $user, string $reference, string $providerReference, array $providerResult): void
@@ -324,9 +340,9 @@ class FlutterwaveDataPurchaseService
         }, 3);
     }
 
-    private function finalizeReservation(User $user, string $reference, string $providerStatus): array
+    private function finalizeReservation(User $user, string $reference, string $providerStatus, array $providerDiagnostic = []): array
     {
-        return DB::transaction(function () use ($user, $reference, $providerStatus) {
+        return DB::transaction(function () use ($user, $reference, $providerStatus, $providerDiagnostic) {
             $transaction = Transaction::where('reference', $reference)
                 ->where('user_id', $user->id)
                 ->lockForUpdate()
@@ -388,6 +404,12 @@ class FlutterwaveDataPurchaseService
                 'refunded_at' => now()->toIso8601String(),
                 'wallet_refunded' => $walletRefund,
                 'referral_refunded' => $referralRefund,
+                'provider_diagnostic' => $providerDiagnostic,
+            ]);
+            $this->safeLog('Flutterwave data purchase failed and was refunded', [
+                'user_id' => $user->id,
+                'reference' => $reference,
+                'provider_diagnostic' => $providerDiagnostic,
             ]);
             $transaction->forceFill(['status' => 'failed', 'response' => $response])->save();
 
@@ -414,7 +436,7 @@ class FlutterwaveDataPurchaseService
         }, 3);
     }
 
-    private function statusByMerchantReference(string $reference): string
+    private function statusByMerchantReference(string $reference, ?array &$providerDiagnostic = null): string
     {
         $history = $this->flutterwave->findBillPaymentsByReference($reference);
         if (!$history['ok'] || !is_array($history['data'])) {
@@ -428,7 +450,16 @@ class FlutterwaveDataPurchaseService
             }
             $recordReference = (string) ($record['customer_reference'] ?? $record['reference'] ?? '');
             if (hash_equals($reference, $recordReference)) {
-                return $this->statusFrom($record);
+                $status = $this->statusFrom($record);
+                $providerDiagnostic = array_merge($providerDiagnostic ?? [], [
+                    'history_http_status' => (int) ($history['http'] ?? 0),
+                    'provider_reference' => $this->safeProviderMessage((string) ($record['tx_ref'] ?? '')),
+                    'status' => $this->safeProviderMessage((string) ($record['status'] ?? '')),
+                    'response_code' => $this->safeProviderMessage((string) ($record['response_code'] ?? '')),
+                    'message' => $this->safeProviderMessage((string) ($record['message'] ?? $record['complete_message'] ?? '')),
+                ]);
+
+                return $status;
             }
         }
 
@@ -498,6 +529,14 @@ class FlutterwaveDataPurchaseService
         } catch (\Throwable) {
             // Logging must never replace the purchase result or trigger a duplicate retry.
         }
+    }
+
+    private function safeProviderMessage(string $message): string
+    {
+        $message = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $message) ?? '';
+        $message = preg_replace('/\b(?:token|secret|api[_ -]?key|authorization)\s*[:=]\s*\S+/i', '[redacted]', $message) ?? '';
+
+        return substr(trim(preg_replace('/\s+/', ' ', $message) ?? ''), 0, 240);
     }
 
     private function processingResult(Transaction $transaction): array
