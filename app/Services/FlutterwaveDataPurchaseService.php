@@ -138,7 +138,7 @@ class FlutterwaveDataPurchaseService
                     'user_id' => $lockedUser->id,
                     'type' => 'data',
                     'channel' => 'Flutterwave',
-                    'provider' => strtoupper($network),
+                    'provider' => strtoupper($plan['network']),
                     'phone' => $recipient,
                     'recipient' => $recipient,
                     'amount' => $amount,
@@ -147,7 +147,7 @@ class FlutterwaveDataPurchaseService
                     'balance_after' => round((float) $wallet->balance - $walletDeduction, 2),
                     'response' => array_merge(
                         $this->transactionResponse($plan, '', 'submitting', $deducted),
-                        ['recipient' => $recipient, 'network' => strtoupper($network)]
+                        ['recipient' => $recipient, 'network' => strtoupper($plan['network'])]
                     ),
                 ]);
 
