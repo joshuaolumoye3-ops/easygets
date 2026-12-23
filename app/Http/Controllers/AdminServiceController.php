@@ -39,6 +39,11 @@ class AdminServiceController extends Controller
 
 
         // Fetch existing DB products for this provider
+        // Electricity is priced as a percentage service charge, on its own page.
+        if ($provider->api_identifier === 'clubkonnect-electricity') {
+            return redirect()->route('admin.electricity');
+        }
+
         $dbProducts = $provider->products->keyBy('product_code');
         $products = [];
 

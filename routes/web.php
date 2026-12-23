@@ -136,6 +136,7 @@ Route::post('/webhook/prestmit', [GiftcardWebhookController::class, 'handle'])
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
 
 Route::match(['get', 'post'], '/clubkonnect/electricity/callback', [ElectricityController::class, 'handleCallback'])
+    ->middleware('throttle:120,1')
     ->name('electricity.callback')
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
 
@@ -223,9 +224,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/profile/pin', [Controller::class, 'updatePin'])->middleware('check.user.not.blocked')->name('updateProfile.pin');
     Route::get('/electricity', [ElectricityController::class, 'showElectricityPlans'])->middleware('check.user.not.blocked', 'check.service.active:electricity')->name('electricity');
     Route::post('/electricity/render-success', [ElectricityController::class, 'renderSuccessPartial'])->middleware('check.user.not.blocked')->name('electricity.render-success');
-    Route::post('/verify-electricity-meter', [ElectricityController::class, 'verifyElectricityMeter'])->middleware('check.user.not.blocked')->name('verify.meter');
+    Route::post('/verify-electricity-meter', [ElectricityController::class, 'verifyElectricityMeter'])->middleware('check.user.not.blocked', 'throttle:20,1')->name('verify.meter');
     Route::post('/electricity/packages', [ElectricityController::class, 'getPackages'])->middleware('check.user.not.blocked')->name('electricity.packages');
-    Route::post('/electricity/purchase', [ElectricityController::class, 'purchase'])->middleware('check.user.not.blocked')->name('electricity.purchase');
+    Route::post('/electricity/purchase', [ElectricityController::class, 'purchase'])->middleware('check.user.not.blocked', 'throttle:5,1')->name('electricity.purchase');
+    Route::get('/electricity/purchases/{reference}/status', [ElectricityController::class, 'purchaseStatus'])
+        ->middleware('check.user.not.blocked', 'throttle:20,1')->name('electricity.status');
 
     // Temporary — remove after debugging
     // Route::get('/debug-discos', function () {
@@ -384,9 +387,6 @@ Route::get('/admin/airtime', function () {
 Route::get('/admin/jamb', function () {
     return view('admin.jamb');
 });
-Route::get('/admin/electricity', function () {
-    return view('admin.electric');
-});
 Route::get('/admin/cabletv', function () {
     return view('admin.cabletv');
 });
@@ -416,6 +416,8 @@ Route::middleware(['admin'])->prefix('admin')->group(function () {
     Route::get('/users/{id}/block-status', [AdminController::class, 'getUserBlockStatus'])->name('admin.users.block-status');
     
     // Services Management
+    Route::get('/electricity', [\App\Http\Controllers\AdminElectricityController::class, 'index'])->name('admin.electricity');
+    Route::post('/electricity/pricing', [\App\Http\Controllers\AdminElectricityController::class, 'save'])->name('admin.electricity.save');
     Route::get('/manage-services', [AdminController::class, 'manageServices'])->name('admin.manage-services');
     Route::post('/services/{serviceId}/toggle', [AdminController::class, 'toggleService'])->name('admin.services.toggle');
     

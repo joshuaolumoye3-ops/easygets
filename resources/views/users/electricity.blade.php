@@ -231,6 +231,37 @@ let selectedProduct   = null;   // { id, type, min, max }
 let meterVerified     = false;
 let customerName      = '';
 let verifyTimer       = null;
+let clientToken       = null;   // one per confirmation, so a double tap cannot buy twice
+
+const money = (value) => '₦' + Number(value || 0).toLocaleString('en-NG', { maximumFractionDigits: 2 });
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function newToken() {
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+
+function charges(amount) {
+    const fee = Math.round(amount * (selectedProduct?.fee_percent || 0) + Number.EPSILON) / 100;
+    return { fee, total: Math.round((amount + fee) * 100) / 100 };
+}
+
+function updateAmountHint() {
+    const hint = document.getElementById('amountLimits');
+    if (!selectedProduct) return hint.classList.add('hidden');
+
+    const amount = parseFloat(document.getElementById('amount').value) || 0;
+    let text = `Min: ${money(selectedProduct.min)} – Max: ${money(selectedProduct.max)}`;
+    if (selectedProduct.fee_percent > 0) {
+        text += ` · Service charge ${selectedProduct.fee_percent}%`;
+        if (amount > 0) text += ` · You pay ${money(charges(amount).total)}`;
+    }
+    hint.textContent = text;
+    hint.classList.remove('hidden');
+}
+
+document.getElementById('amount').addEventListener('input', updateAmountHint);
 
 // ============================================================================
 // UI HELPERS
@@ -333,7 +364,7 @@ async function verifyMeter(electricCompanyCode, meterTypeCode, meterNumber) {
                     <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                     </svg>
-                    Verified: <strong>${customerName}</strong>
+                    Verified: <strong>${esc(customerName)}</strong>
                 </span>`;
         } else {
             meterVerified = false;
@@ -343,7 +374,7 @@ async function verifyMeter(electricCompanyCode, meterTypeCode, meterNumber) {
                     <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
                     </svg>
-                    ${data.message || 'Verification failed. Please check the meter number.'}
+                    ${esc(data.message || 'Verification failed. Please check the meter number.')}
                 </span>`;
         }
         div.classList.remove('hidden');
@@ -461,7 +492,7 @@ document.getElementById('openPackage').addEventListener('click', () => {
         btn.type  = 'button';
         btn.innerHTML = `
             <div class="text-left">
-                <div class="font-semibold">${product.type}</div>
+                <div class="font-semibold">${esc(product.type)}</div>
                 <div class="text-sm text-gray-500">
                     Min: ₦${Math.floor(product.min).toLocaleString()} – Max: ₦${Math.ceil(product.max).toLocaleString()}
                 </div>
@@ -480,9 +511,7 @@ document.getElementById('openPackage').addEventListener('click', () => {
             document.getElementById('minAmount').value = product.min;
             document.getElementById('maxAmount').value = product.max;
 
-            document.getElementById('amountLimits').textContent =
-                `Min: ₦${Math.floor(product.min).toLocaleString()} – Max: ₦${Math.ceil(product.max).toLocaleString()}`;
-            document.getElementById('amountLimits').classList.remove('hidden');
+            updateAmountHint();
 
             // Re-verify meter if already entered
             const meterNumber = document.getElementById('meterNumber').value.trim();
@@ -538,23 +567,26 @@ document.addEventListener('DOMContentLoaded', function () {
         if (selectedProduct.max && amount > selectedProduct.max) {
             return showModal('Error', `Maximum amount for this meter type is ₦${selectedProduct.max.toLocaleString()}.`, 'text-red-600');
         }
-        if (walletBalance < amount) {
+        const { fee, total } = charges(amount);
+        if (walletBalance < total) {
             return showModal(
                 'Insufficient Balance',
-                `Your balance (₦${walletBalance.toLocaleString()}) is not enough for ₦${amount.toLocaleString()}. Please fund your wallet.`,
+                `Your balance (₦${walletBalance.toLocaleString()}) is not enough for ₦${total.toLocaleString()}. Please fund your wallet.`,
                 'text-red-600'
             );
         }
 
         document.getElementById('pinModalSummary').innerHTML = `
-            <div><strong>Company:</strong> ${selectedProvider.name}</div>
-            <div><strong>Meter Type:</strong> ${selectedProduct.type}</div>
+            <div><strong>Company:</strong> ${esc(selectedProvider.name)}</div>
+            <div><strong>Meter Type:</strong> ${esc(selectedProduct.type)}</div>
             <div><strong>Meter Number:</strong> ${meterNumber}</div>
             <div><strong>Phone:</strong> ${phoneNo}</div>
-            ${customerName ? `<div><strong>Customer:</strong> ${customerName}</div>` : ''}
+            ${customerName ? `<div><strong>Customer:</strong> ${esc(customerName)}</div>` : ''}
             <div><strong>Amount:</strong> ₦${amount.toLocaleString()}</div>
+            ${fee > 0 ? `<div><strong>Service charge:</strong> ${money(fee)}</div><div><strong>Total:</strong> ${money(total)}</div>` : ''}
             <div class="mt-2 font-semibold text-green-700"><strong>Wallet Balance:</strong> ₦${walletBalance.toLocaleString()}</div>`;
 
+        clientToken = newToken();
         document.querySelectorAll('.pin-input').forEach(i => i.value = '');
         document.getElementById('pinModalError').classList.add('hidden');
         document.getElementById('pinModal').classList.remove('hidden');
@@ -590,8 +622,8 @@ document.addEventListener('DOMContentLoaded', function () {
         formData.append('meterNumber',     document.getElementById('meterNumber').value);
         formData.append('phoneNo',         document.getElementById('phoneNo').value);
         formData.append('amount',          document.getElementById('amount').value);
-        formData.append('minAmount',       selectedProduct.min);
-        formData.append('maxAmount',       selectedProduct.max);
+        formData.append('expected_total',  charges(parseFloat(document.getElementById('amount').value) || 0).total);
+        formData.append('client_token',    clientToken);
         formData.append('pin',             pin);
         formData.append('_token',          "{{ csrf_token() }}");
 
@@ -599,7 +631,7 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('confirmPinBtn').disabled = true;
 
         try {
-            const response = await fetch(originalFormAction, { method: 'POST', body: formData });
+            const response = await fetch(originalFormAction, { method: 'POST', body: formData, headers: { 'Accept': 'application/json' } });
             const result   = await response.json();
 
             if (response.ok && result.status) {
@@ -613,6 +645,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     'Transaction ID': result.data?.transaction_id || 'N/A',
                     'New Balance':    '₦' + (result.data?.new_balance || 0).toLocaleString(),
                 };
+                if (result.data?.fee > 0)  details['Service Charge'] = money(result.data.fee);
                 if (result.data?.token)    details['Token']    = result.data.token;
                 if (result.data?.order_id) details['Order ID'] = result.data.order_id;
 
@@ -625,7 +658,7 @@ document.addEventListener('DOMContentLoaded', function () {
                             'X-CSRF-TOKEN': "{{ csrf_token() }}",
                         },
                         body: JSON.stringify({
-                            title:   '✅ Electricity Purchase Successful!',
+                            title:   result.state === 'pending' ? 'Electricity Order Processing' : '✅ Electricity Purchase Successful!',
                             message: result.message || 'Your purchase was completed successfully.',
                             details,
                         }),
@@ -637,7 +670,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
                 } catch {
                     const tokenRow = result.data?.token
-                        ? `<div class="mt-2 p-2 bg-white rounded border text-sm"><strong>Token:</strong> ${result.data.token}</div>`
+                        ? `<div class="mt-2 p-2 bg-white rounded border text-sm"><strong>Token:</strong> ${esc(result.data.token)}</div>`
                         : '';
                     showMessage(`
                         <div class="bg-green-50 border border-green-200 rounded-lg p-4">
@@ -645,9 +678,9 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <svg class="w-6 h-6 text-green-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
                                 </svg>
-                                <h3 class="text-lg font-semibold text-green-800">✅ Electricity Purchase Successful!</h3>
+                                <h3 class="text-lg font-semibold text-green-800">${result.state === 'pending' ? 'Electricity Order Processing' : '✅ Electricity Purchase Successful!'}</h3>
                             </div>
-                            <p class="mt-2 text-green-700">${result.message || 'Your purchase was completed successfully.'}</p>
+                            <p class="mt-2 text-green-700">${esc(result.message || 'Your purchase was completed successfully.')}</p>
                             ${tokenRow}
                         </div>`, 'success');
                 }
@@ -673,6 +706,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 const errEl = document.getElementById('pinModalError');
                 errEl.textContent = result.message || 'Purchase failed. Please try again.';
                 errEl.classList.remove('hidden');
+                // The server gave a definite answer, so another attempt is a new order.
+                if (response.status < 500) clientToken = newToken();
             }
         } catch (err) {
             console.error('Purchase error:', err);

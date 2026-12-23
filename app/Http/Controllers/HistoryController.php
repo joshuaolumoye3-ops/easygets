@@ -12,6 +12,8 @@ use App\Helpers\MoreThanPanelHelper;
 use App\Helpers\SmsBowerHelper;
 use Illuminate\Support\Facades\Auth;
 use App\Models\SmsBusRental;
+use App\Services\ActivationRefundService;
+use App\Services\ActivationReleaseService;
 use App\Services\SmsBusRentPricing;
 
 class HistoryController extends Controller
@@ -161,29 +163,19 @@ class HistoryController extends Controller
                 return response()->json(['success' => true, 'sms_code' => $activation->sms_code, 'status' => 'completed']);
             }
 
-            // Check expiry — always refund if expired
+            $status = strtolower((string) $activation->status);
+
+            // Closed (expired, cancelled, refunded, failed): nothing to fetch and nothing to pay.
+            if (!in_array($status, [...ActivationRefundService::OPEN_STATUSES, ...ActivationRefundService::DELIVERED_STATUSES], true)) {
+                return $this->closedActivationResponse();
+            }
+
             if ($activation->expires_at && Carbon::parse($activation->expires_at)->isPast()) {
-                DB::transaction(function () use ($activation) {
-                    DB::table('transactions')->where('id', $activation->id)
-                        ->update(['status' => 'expired', 'updated_at' => now()]);
-                    $wallet = DB::table('wallets')->where('user_id', $activation->user_id)->first();
-                    if ($wallet) {
-                        DB::table('wallets')->where('user_id', $activation->user_id)->increment('balance', $activation->amount);
-                        DB::table('transactions')->insert([
-                            'reference'   => 'REF_' . strtoupper(Str::random(10)),
-                            'user_id'     => $activation->user_id,
-                            'type'        => 'credit',
-                            'channel'     => 'Refund',
-                            'provider'    => $activation->service_name ?? $activation->provider,
-                            'amount'      => $activation->amount,
-                            'status'      => 'success',
-                            'description' => 'Activation expired refund for ' . $activation->phone,
-                            'created_at'  => now(),
-                            'updated_at'  => now(),
-                        ]);
-                    }
-                });
-                return response()->json(['success' => false, 'status' => 'expired', 'message' => 'Activation expired and refunded']);
+                if ($this->refunds()->expireAndRefund($activation->id)) {
+                    return response()->json(['success' => false, 'status' => 'expired', 'message' => 'Activation expired and refunded']);
+                }
+
+                return $this->closedActivationResponse();
             }
 
             $provider = $this->normalizeProvider(strtolower($activation->channel ?? 'provider3'));
@@ -201,6 +193,17 @@ class HistoryController extends Controller
             Log::error('Error fetching SMS', ['error' => $e->getMessage(), 'activation_id' => $request->activation_id]);
             return response()->json(['success' => false, 'message' => 'Error checking SMS'], 500);
         }
+    }
+
+    private function refunds(): ActivationRefundService
+    {
+        return app(ActivationRefundService::class);
+    }
+
+    /** The screen stops polling on status "expired". */
+    private function closedActivationResponse()
+    {
+        return response()->json(['success' => false, 'status' => 'expired', 'message' => 'This activation is closed']);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -221,8 +224,9 @@ class HistoryController extends Controller
             // SMS received
             $code = SmsBowerHelper::parseSmsCode($statusResponse);
             if ($code !== null) {
-                DB::table('transactions')->where('id', $activation->id)
-                    ->update(['sms_code' => $code, 'status' => 'completed', 'updated_at' => now()]);
+                if (!$this->refunds()->complete($activation->id, (string) $code)) {
+                    return $this->closedActivationResponse();
+                }
 
                 // Finish the activation on SMSBower
                 try {
@@ -236,8 +240,7 @@ class HistoryController extends Controller
 
             // Cancelled on provider side
             if ($statusResponse === 'STATUS_CANCEL') {
-                DB::table('transactions')->where('id', $activation->id)
-                    ->update(['status' => 'expired', 'updated_at' => now()]);
+                $this->refunds()->expireAndRefund($activation->id);
                 return response()->json(['success' => false, 'status' => 'expired', 'message' => 'Activation cancelled by provider']);
             }
 
@@ -275,8 +278,9 @@ class HistoryController extends Controller
 
             if (isset($data['code']) && $data['code'] === 200 && isset($data['data']) && !empty($data['data'])) {
                 $smsCode = $data['data'];
-                DB::table('transactions')->where('id', $activation->id)
-                    ->update(['sms_code' => $smsCode, 'status' => 'completed', 'updated_at' => now()]);
+                if (!$this->refunds()->complete($activation->id, (string) $smsCode)) {
+                    return $this->closedActivationResponse();
+                }
                 return response()->json(['success' => true, 'sms_code' => $smsCode, 'status' => 'completed']);
             }
 
@@ -285,8 +289,7 @@ class HistoryController extends Controller
             }
 
             if (isset($data['code']) && $data['code'] === 50102) {
-                DB::table('transactions')->where('id', $activation->id)
-                    ->update(['status' => 'expired', 'updated_at' => now()]);
+                $this->refunds()->expireAndRefund($activation->id);
                 return response()->json(['success' => false, 'status' => 'expired', 'message' => 'Number expired or released']);
             }
 
@@ -316,8 +319,9 @@ class HistoryController extends Controller
                 $smsData = $data['sms'][0] ?? null;
                 if ($smsData && isset($smsData['code'])) {
                     $code = $smsData['code'];
-                    DB::table('transactions')->where('id', $activation->id)
-                        ->update(['sms_code' => $code, 'status' => 'completed', 'updated_at' => now()]);
+                    if (!$this->refunds()->complete($activation->id, (string) $code)) {
+                        return $this->closedActivationResponse();
+                    }
                     try {
                         Http::timeout(10)->withHeaders(['Authorization' => "Bearer {$token}", 'Accept' => 'application/json'])
                             ->withOptions(['verify' => false])
@@ -331,7 +335,7 @@ class HistoryController extends Controller
 
             $status = $data['status'] ?? 'PENDING';
             if ($status === 'CANCELED' || $status === 'TIMEOUT') {
-                DB::table('transactions')->where('id', $activation->id)->update(['status' => 'expired', 'updated_at' => now()]);
+                $this->refunds()->expireAndRefund($activation->id);
                 return response()->json(['success' => false, 'status' => 'expired', 'message' => 'Activation expired']);
             }
 
@@ -419,168 +423,28 @@ class HistoryController extends Controller
     public function cancelActivation(Request $request)
     {
         $request->validate(['activation_id' => 'required|integer']);
-        $userId = Auth::check() ? Auth::id() : null;
 
         try {
-            $result = DB::transaction(function () use ($request, $userId) {
-                $activation = DB::table('transactions')
-                    ->where('id', $request->activation_id)
-                    ->where('user_id', $userId)
-                    ->where('type', 'activation')
-                    ->lockForUpdate()
-                    ->first();
+            $activation = $this->ownActivation((int) $request->activation_id);
 
-                if (!$activation) {
-                    return ['status' => 404, 'success' => false, 'message' => 'Activation not found'];
-                }
-
-                $nonCancelable = ['completed', 'success', 'expired', 'cancelled', 'finished', 'refunded'];
-                if (!empty($activation->sms_code) || in_array(strtolower($activation->status ?? ''), $nonCancelable, true)) {
-                    return ['status' => 400, 'success' => false, 'message' => 'This activation cannot be cancelled (already completed or SMS received)'];
-                }
-
-                DB::table('transactions')->where('id', $activation->id)
-                    ->update(['status' => 'cancelled', 'updated_at' => now()]);
-
-                return ['status' => 200, 'success' => true, 'activation' => $activation];
-            });
-
-            if (!$result['success']) {
-                return response()->json(['success' => false, 'message' => $result['message']], $result['status']);
+            if (!$activation) {
+                return response()->json(['success' => false, 'message' => 'Activation not found'], 404);
             }
 
-            $activation = $result['activation'];
-            $provider   = $this->normalizeProvider($activation->channel);
+            $outcome = app(ActivationReleaseService::class)->release($activation, 'cancelled');
 
-            $cancelResult = $this->attemptProviderCancel($activation, $provider);
-            if (!$cancelResult['success']) {
-                Log::warning('Provider cancel failed — proceeding with refund anyway', [
-                    'activation_id' => $activation->id, 'provider' => $provider,
-                ]);
-            }
-
-            $refundResult = $this->processCancellationRefund($activation, $provider);
-
-            if ($refundResult['success']) {
+            if ($outcome['result'] === ActivationReleaseService::REFUNDED) {
                 return response()->json([
                     'success' => true,
                     'message' => 'Activation cancelled successfully. ₦' . number_format($activation->amount, 2) . ' has been refunded to your wallet.',
                 ]);
             }
 
-            return response()->json(['success' => false, 'message' => 'Cancellation succeeded but refund failed. Please contact support.'], 500);
+            return $this->releaseRefused($outcome);
         } catch (\Exception $e) {
-            Log::error('Error in cancelActivation', ['error' => $e->getMessage()]);
+            Log::error('Error in cancelActivation', ['error' => $e->getMessage(), 'activation_id' => $request->activation_id]);
+
             return response()->json(['success' => false, 'message' => 'An error occurred while cancelling', 'status' => 'pending'], 500);
-        }
-    }
-
-    private function attemptProviderCancel($activation, string $provider): array
-    {
-        if ($provider === 'provider2') {
-            return $this->cancelSmsBower($activation);
-        } elseif ($provider === 'provider3') {
-            return $this->cancelSmsBus($activation);
-        } elseif ($provider === 'provider1') {
-            return $this->cancel5sim($activation);
-        }
-        return ['success' => false, 'reason' => 'Unknown provider'];
-    }
-
-    private function cancelSmsBower($activation): array
-    {
-        try {
-            $result = SmsBowerHelper::cancelActivation((string) $activation->request_id);
-            if ($result) {
-                return ['success' => true];
-            }
-            // Try setStatus 8 regardless (cancel)
-            SmsBowerHelper::setStatus((string) $activation->request_id, 8);
-            return ['success' => true];
-        } catch (\Exception $e) {
-            Log::error('SMSBower cancel error', ['error' => $e->getMessage(), 'request_id' => $activation->request_id]);
-            return ['success' => false, 'message' => 'Error cancelling request'];
-        }
-    }
-
-    private function cancelSmsBus($activation): array
-    {
-        $token = env('SMSBUS_TOKEN');
-        if (!$token) return ['success' => false, 'message' => 'Service token not configured'];
-
-        try {
-            $response = Http::timeout(15)->withOptions(['verify' => false])
-                ->get('https://sms-bus.com/api/control/cancel', [
-                    'token'      => $token,
-                    'request_id' => $activation->request_id,
-                ]);
-
-            if ($response->failed()) return ['success' => false, 'message' => 'Service temporarily unavailable'];
-            $data = $response->json();
-            if (isset($data['code']) && $data['code'] === 200) return ['success' => true];
-            if (isset($data['code']) && $data['code'] === 50103) return ['success' => false, 'message' => 'Request already closed'];
-            return ['success' => false, 'message' => $data['message'] ?? 'Failed to cancel'];
-        } catch (\Exception $e) {
-            return ['success' => false, 'message' => 'Error cancelling request'];
-        }
-    }
-
-    private function cancel5sim($activation): array
-    {
-        $token = env('FIVESIM_TOKEN');
-        try {
-            $response = Http::timeout(15)
-                ->withHeaders(['Authorization' => "Bearer {$token}", 'Accept' => 'application/json'])
-                ->withOptions(['verify' => false])
-                ->get("https://5sim.net/v1/user/cancel/{$activation->request_id}");
-            if ($response->successful()) return ['success' => true];
-            $data = $response->json();
-            return ['success' => false, 'message' => $data['message'] ?? 'Failed to cancel'];
-        } catch (\Exception $e) {
-            return ['success' => false, 'message' => 'Error cancelling request'];
-        }
-    }
-
-    private function processCancellationRefund($activation, string $provider): array
-    {
-        try {
-            return DB::transaction(function () use ($activation, $provider) {
-                $alreadyRefunded = DB::table('transactions')
-                    ->where('type', 'credit')->where('channel', 'Refund')
-                    ->where('user_id', $activation->user_id)->where('amount', $activation->amount)
-                    ->whereRaw("JSON_EXTRACT(response, '$.original_activation_id') = ?", [$activation->id])
-                    ->exists();
-
-                if ($alreadyRefunded) return ['success' => true];
-
-                $wallet = DB::table('wallets')->where('user_id', $activation->user_id)->lockForUpdate()->first();
-                if (!$wallet) return ['success' => false, 'reason' => 'Wallet not found'];
-
-                DB::table('wallets')->where('user_id', $activation->user_id)->increment('balance', $activation->amount);
-                $newBalance = (float) DB::table('wallets')->where('user_id', $activation->user_id)->value('balance');
-
-                DB::table('transactions')->insert([
-                    'reference'     => 'REF_' . strtoupper(\Illuminate\Support\Str::random(10)),
-                    'user_id'       => $activation->user_id,
-                    'type'          => 'credit',
-                    'channel'       => 'Refund',
-                    'provider'      => $activation->service_name ?? $activation->provider ?? 'System',
-                    'phone'         => $activation->phone ?? null,
-                    'recipient'     => null,
-                    'amount'        => $activation->amount,
-                    'status'        => 'success',
-                    'description'   => "User-initiated cancellation refund for {$provider} — {$activation->phone}",
-                    'response'      => json_encode(['original_activation_id' => $activation->id, 'reason' => 'User cancelled']),
-                    'balance_after' => $newBalance,
-                    'created_at'    => now(),
-                    'updated_at'    => now(),
-                ]);
-
-                return ['success' => true];
-            });
-        } catch (\Exception $e) {
-            Log::error('processCancellationRefund failed', ['activation_id' => $activation->id, 'error' => $e->getMessage()]);
-            return ['success' => false, 'reason' => 'Refund processing failed'];
         }
     }
 
@@ -593,43 +457,44 @@ class HistoryController extends Controller
         $request->validate(['activation_id' => 'required|integer']);
 
         try {
-            $userId     = Auth::check() ? Auth::id() : null;
-            $activation = DB::table('transactions')
-                ->where('id', $request->activation_id)->where('user_id', $userId)->where('type', 'activation')->first();
+            $activation = $this->ownActivation((int) $request->activation_id);
 
             if (!$activation) {
                 return response()->json(['success' => false, 'message' => 'Activation not found'], 404);
             }
 
-            if (!empty($activation->sms_code) || strtolower($activation->status ?? '') !== 'pending') {
-                return response()->json(['success' => false, 'message' => 'Activation cannot be expired'], 400);
+            $outcome = app(ActivationReleaseService::class)->release($activation, 'expired');
+
+            if ($outcome['result'] === ActivationReleaseService::REFUNDED) {
+                return response()->json(['success' => true, 'status' => 'expired', 'message' => 'Activation expired and refunded']);
             }
 
-            DB::transaction(function () use ($activation) {
-                DB::table('transactions')->where('id', $activation->id)->update(['status' => 'expired', 'updated_at' => now()]);
-                $wallet = DB::table('wallets')->where('user_id', $activation->user_id)->first();
-                if ($wallet) {
-                    DB::table('wallets')->where('user_id', $activation->user_id)->increment('balance', $activation->amount);
-                    DB::table('transactions')->insert([
-                        'reference'   => 'REF_' . strtoupper(Str::random(10)),
-                        'user_id'     => $activation->user_id,
-                        'type'        => 'credit',
-                        'channel'     => 'Refund',
-                        'provider'    => $activation->service_name ?? $activation->provider,
-                        'amount'      => $activation->amount,
-                        'status'      => 'success',
-                        'description' => 'Activation expired refund for ' . $activation->phone,
-                        'created_at'  => now(),
-                        'updated_at'  => now(),
-                    ]);
-                }
-            });
-
-            return response()->json(['success' => true, 'status' => 'expired', 'message' => 'Activation expired and refunded']);
+            return $this->releaseRefused($outcome);
         } catch (\Exception $e) {
-            Log::error('Error expiring activation', ['error' => $e->getMessage()]);
+            Log::error('Error expiring activation', ['error' => $e->getMessage(), 'activation_id' => $request->activation_id]);
+
             return response()->json(['success' => false, 'message' => 'Error expiring activation'], 500);
         }
+    }
+
+    private function ownActivation(int $id): ?object
+    {
+        return DB::table('transactions')
+            ->where('id', $id)
+            ->where('user_id', Auth::id())
+            ->where('type', 'activation')
+            ->first();
+    }
+
+    private function releaseRefused(array $outcome)
+    {
+        $message = match ($outcome['result']) {
+            ActivationReleaseService::HAS_CODE => "Your SMS has already arrived (code: {$outcome['code']}), so this number cannot be cancelled.",
+            ActivationReleaseService::REFUSED => 'The provider has not released this number yet, so nothing was refunded. Please try again in a minute or two. If no SMS arrives, you will be refunded automatically.',
+            default => 'This activation is already closed.',
+        };
+
+        return response()->json(['success' => false, 'message' => $message], 400);
     }
 
     // ═══════════════════════════════════════════════════════════

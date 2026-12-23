@@ -93,6 +93,10 @@
                     'amount'      => $txn->amount,
                     'status'      => $txn->status,
                     'response'    => ['action' => $adjustmentAction],
+                    'token'       => $txn->type === 'electricity'
+                        ? ((is_string($txn->response) ? json_decode($txn->response, true) : $txn->response)['token']
+                            ?? (is_string($txn->response) ? json_decode($txn->response, true) : $txn->response)['metertoken'] ?? null)
+                        : null,
                     'channel'     => $txn->channel,
                     'provider'    => $txn->provider,
                     'phone'       => $txn->phone,
@@ -173,6 +177,10 @@
                 <span class="font-medium">Recipient</span>
                 <span id="txnRecipient" class="text-gray-600"></span>
             </div>
+            <div id="txnTokenRow" class="hidden justify-between gap-4">
+                <span class="font-medium">Meter Token</span>
+                <span id="txnToken" class="text-gray-900 font-semibold break-all select-all text-right"></span>
+            </div>
 
             <!-- eSIM details (shown only for esim type with upload) -->
             <div id="esimDetails" class="space-y-3 mt-4 hidden">
@@ -236,6 +244,9 @@ document.querySelectorAll('.txn-row').forEach(row => {
         document.getElementById('txnProvider').textContent  = txn.provider  || '-';
         document.getElementById('txnPhone').textContent     = txn.phone     || '-';
         document.getElementById('txnRecipient').textContent = txn.recipient || '-';
+        document.getElementById('txnToken').textContent     = txn.token || '';
+        document.getElementById('txnTokenRow').classList.toggle('hidden', !txn.token);
+        document.getElementById('txnTokenRow').classList.toggle('flex', !!txn.token);
 
         const statusEl = document.getElementById('txnStatus');
         statusEl.textContent = txn.status;

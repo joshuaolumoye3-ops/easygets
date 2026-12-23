@@ -98,4 +98,11 @@ return [
         'hash_numeric'    => filter_var(env('PRESTMIT_HASH_NUMERIC', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
+    'clubkonnect' => [
+        'user_id'    => env('CLUBKONNECT_USERID'),
+        'api_key'    => env('CLUBKONNECT_APIKEY'),
+        'base_url'   => env('CLUBKONNECT_BASE_URL', 'https://www.nellobytesystems.com'),
+        'verify_ssl' => (bool) env('CLUBKONNECT_VERIFY_SSL', true),
+    ],
+
 ];

@@ -2,447 +2,184 @@
 
 namespace App\Http\Controllers;
 
-use App\Helpers\ClubKonnectHelper;
-use App\Models\Wallet;
-use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use App\Helpers\PinHelper;
+use App\Models\Provider;
+use App\Models\Service;
 use App\Models\Transaction;
+use App\Models\Wallet;
+use App\Services\Electricity\ClubKonnectElectricity;
+use App\Services\Electricity\ElectricityPricing;
+use App\Services\Electricity\ElectricityPurchaseService;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 
 class ElectricityController extends Controller
 {
+    public function __construct(
+        private ClubKonnectElectricity $api,
+        private ElectricityPricing $pricing,
+        private ElectricityPurchaseService $purchases,
+    ) {
+    }
+
     public function showElectricityPlans()
     {
-        $rawPlans = ClubKonnectHelper::getElectricityDiscos();
-        $plans    = $this->normalizePlans($rawPlans);
-        $wallet   = Wallet::where('user_id', auth()->id())->first();
-
-        return view('users.electricity', compact('plans', 'wallet'));
-    }
-
-    private function normalizePlans(array $rawPlans): array
-    {
-        if (empty($rawPlans)) {
-            return [];
-        }
-
-        $normalized = [];
-
-        foreach ($rawPlans as $key => $companyWrapper) {
-
-            if (!is_array($companyWrapper)) {
-                continue;
-            }
-
-            $company = isset($companyWrapper[0]) ? $companyWrapper[0] : $companyWrapper;
-
-            if (!is_array($company)) {
-                continue;
-            }
-
-            $code = trim((string) ($company['ID'] ?? ''));
-            if ($code === '') {
-                continue;
-            }
-
-            $name = trim((string) ($company['NAME'] ?? $key));
-
-            $rawProducts = $company['PRODUCT'] ?? $company['PRODUCTS'] ?? [];
-
-            $products = $this->normalizeProducts((array) $rawProducts);
-
-            $normalized[] = [
-                'code'     => $code,
-                'name'     => $name,
-                'products' => $products,
-            ];
-        }
-
-        return $normalized;
-    }
-
-    private function normalizeProducts(array $rawProducts): array
-    {
-        if (!empty($rawProducts) && isset($rawProducts['PRODUCT_ID'])) {
-            $rawProducts = [$rawProducts];
-        }
-
-        $products = [];
-
-        foreach ($rawProducts as $product) {
-            if (!is_array($product)) {
-                continue;
-            }
-
-            $id = trim((string) ($product['PRODUCT_ID'] ?? $product['ID'] ?? ''));
-            if ($id === '') {
-                continue;
-            }
-
-            $type = ucfirst(strtolower(
-                $product['PRODUCT_TYPE']
-                ?? $product['PRODUCT_NAME']
-                ?? $product['TYPE']
-                ?? 'Meter'
-            ));
-
-            $min = (float) ($product['MINAMOUNT'] ?? $product['MIN_AMOUNT'] ?? $product['MINIMUM_AMOUNT'] ?? 100);
-            $max = (float) ($product['MAXAMOUNT'] ?? $product['MAX_AMOUNT'] ?? $product['MAXIMUM_AMOUNT'] ?? 200000);
-
-            $products[] = [
-                'id'   => $id,
-                'type' => $type,
-                'min'  => $min > 0 ? $min : 100,
-                'max'  => $max > 0 ? $max : 200000,
-            ];
-        }
-
-        return $products;
-    }
-
-    private function extractCompanyCode(array $company): ?string
-    {
-        $id = trim((string) ($company['ID'] ?? ''));
-        if ($id !== '') return $id;
-
-        foreach (['ELECTRIC_COMPANY', 'COMPANY_CODE', 'CODE', 'DISCO_CODE'] as $field) {
-            $val = trim((string) ($company[$field] ?? ''));
-            if ($val !== '') return $val;
-        }
-
-        return null;
-    }
-
-    public function verifyElectricityMeter(Request $request)
-    {
-        $request->validate([
-            'electricCompany' => 'required|string',
-            'meterNo'         => 'required|string',
-            'meterType'       => 'required|string',
+        return view('users.electricity', [
+            'plans'  => $this->plansWithFees(),
+            'wallet' => Wallet::where('user_id', auth()->id())->first(),
         ]);
-
-        try {
-            $response = ClubKonnectHelper::verifyElectricityMeter(
-                $request->electricCompany,
-                $request->meterNo,
-                $request->meterType
-            );
-
-            $customerName = null;
-            if (is_array($response)) {
-                foreach (['customer_name', 'CustomerName', 'customerName', 'Customer_Name', 'name'] as $key) {
-                    if (!empty($response[$key])) {
-                        $customerName = $response[$key];
-                        break;
-                    }
-                }
-            }
-
-            if (!empty($customerName) && strtolower($customerName) !== 'invalid_meterno') {
-                return response()->json([
-                    'status'        => true,
-                    'message'       => 'Verification successful',
-                    'customer_name' => $customerName,
-                    'meter_number'  => $request->meterNo,
-                ]);
-            }
-
-            $errorMsg = 'Invalid meter number. Please check and try again.';
-            if (is_array($response)) {
-                if (!empty($response['message'])) {
-                    $errorMsg = $response['message'];
-                }
-            }
-
-            return response()->json([
-                'status'  => false,
-                'message' => $errorMsg,
-            ], 400);
-
-        } catch (\Exception $e) {
-            Log::error('Electricity meter verification exception', [
-                'user_id'          => auth()->id(),
-                'electric_company' => $request->electricCompany,
-                'meter_masked'     => substr($request->meterNo, 0, 4) . '****',
-                'error'            => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'status'  => false,
-                'message' => 'An error occurred while verifying the meter number. Please try again.',
-            ], 500);
-        }
     }
 
     public function getPackages(Request $request)
     {
-        $request->validate([
-            'electricCompany' => 'required|string',
+        $request->validate(['electricCompany' => 'required|string|max:10']);
+
+        $company = collect($this->plansWithFees())->firstWhere('code', $request->electricCompany);
+
+        return response()->json([
+            'status'   => (bool) $company,
+            'packages' => $company['products'] ?? [],
+            'message'  => $company ? 'Packages retrieved' : 'No packages found for this provider.',
+        ]);
+    }
+
+    public function verifyElectricityMeter(Request $request)
+    {
+        $data = $request->validate([
+            'electricCompany' => 'required|string|max:10',
+            'meterNo'         => ['required', 'string', 'regex:/^[A-Za-z0-9\/-]{5,30}$/'],
+            'meterType'       => 'required|string|max:10',
         ]);
 
-        try {
-            $rawPlans = ClubKonnectHelper::getElectricityDiscos();
-            $plans    = $this->normalizePlans($rawPlans);
+        $reply = $this->api->verifyMeter($data['electricCompany'], $data['meterNo'], $data['meterType']);
+        $name = trim((string) ($reply['customer_name'] ?? ''));
 
-            $match = collect($plans)->firstWhere('code', $request->electricCompany);
-
-            if ($match && !empty($match['products'])) {
-                return response()->json([
-                    'status'   => true,
-                    'packages' => $match['products'],
-                    'message'  => 'Packages retrieved',
-                ]);
-            }
-
+        if ($name !== '' && !str_contains(strtoupper($name), 'INVALID')) {
             return response()->json([
-                'status'   => false,
-                'packages' => [],
-                'message'  => 'No packages found for this provider.',
+                'status'        => true,
+                'message'       => 'Verification successful',
+                'customer_name' => $name,
+                'meter_number'  => $data['meterNo'],
             ]);
-
-        } catch (\Exception $e) {
-            Log::error('Error fetching electricity packages', [
-                'error'   => $e->getMessage(),
-                'company' => $request->electricCompany,
-            ]);
-
-            return response()->json([
-                'status'   => false,
-                'packages' => [],
-                'message'  => 'Failed to fetch packages. Please try again.',
-            ], 500);
         }
+
+        $invalidMeter = $name !== '' || str_contains(strtoupper((string) ($reply['status'] ?? '')), 'METERNO');
+
+        return response()->json([
+            'status'  => false,
+            'message' => $invalidMeter
+                ? 'Invalid meter number. Please check the number, company and meter type.'
+                : 'We could not verify the meter right now. Please try again shortly.',
+        ], $invalidMeter ? 400 : 503);
     }
 
     public function purchase(Request $request)
     {
-        $validated = $request->validate([
-            'electricCompany' => 'required|string',
-            'package'         => 'required|string',
-            'meterNumber'     => 'required|string',
-            // Nigerian local format: 0 followed by 10 digits (e.g. 08149659347)
+        $data = $request->validate([
+            'electricCompany' => 'required|string|max:10',
+            'package'         => 'required|string|max:10',
+            'meterNumber'     => ['required', 'string', 'regex:/^[A-Za-z0-9\/-]{5,30}$/'],
             'phoneNo'         => ['required', 'string', 'regex:/^0\d{10}$/'],
-            'amount'          => 'required|numeric|min:100',
-            'pin'             => 'required|string|size:4',
+            'amount'          => ['required', 'numeric', 'decimal:0,2'],
+            'expected_total'  => 'required|numeric',
+            'client_token'    => 'required|uuid',
+            'pin'             => 'required|digits:4',
         ], [
             'phoneNo.regex' => 'Please enter a valid 11-digit phone number starting with 0.',
         ]);
 
         try {
-            PinHelper::verifyPin($request->pin);
+            PinHelper::verifyPin($data['pin']);
         } catch (ValidationException $e) {
-            return response()->json([
-                'status'  => false,
-                'message' => $e->validator->errors()->first('pin'),
-            ], 400);
+            return $this->fail($e->validator->errors()->first('pin'), 400);
         }
 
-        $wallet = Wallet::where('user_id', auth()->id())->lockForUpdate()->first();
-
-        if (!$wallet || $wallet->balance < $validated['amount']) {
-            return response()->json([
-                'status'  => false,
-                'message' => 'Insufficient wallet balance. Your current balance is ₦' . number_format($wallet->balance ?? 0, 2),
-            ], 400);
+        if (!$this->serviceAvailable()) {
+            return $this->fail('Electricity is temporarily unavailable. Please try again shortly.', 503);
         }
 
-        // Use the phone number the user entered on the form — this is what
-        // ClubKonnect requires (PhoneNo) and uses to deliver the token/receipt SMS.
-        $phoneNo = $validated['phoneNo'];
+        $company = collect($this->api->catalog())->firstWhere('code', $data['electricCompany']);
+        $product = collect($company['products'] ?? [])->firstWhere('id', $data['package']);
 
-        $requestId = Str::uuid()->toString();
-
-        DB::beginTransaction();
-
-        try {
-            $rawPlans     = ClubKonnectHelper::getElectricityDiscos();
-            $plans        = $this->normalizePlans($rawPlans);
-            $providerPlan = collect($plans)->firstWhere('code', $validated['electricCompany']);
-            $foundProduct = null;
-
-            if ($providerPlan) {
-                $foundProduct = collect($providerPlan['products'])
-                    ->firstWhere('id', $validated['package']);
-            }
-
-            $minAllowed = $foundProduct['min'] ?? (float) $request->input('minAmount', 100);
-            $maxAllowed = $foundProduct['max'] ?? (float) $request->input('maxAmount', 200000);
-
-            if ($minAllowed <= 0) $minAllowed = 100;
-            if ($maxAllowed <= 0) $maxAllowed = 200000;
-
-            if ($validated['amount'] < $minAllowed) {
-                DB::rollBack();
-                return response()->json([
-                    'status'  => false,
-                    'message' => 'Minimum amount for this meter type is ₦' . number_format($minAllowed, 2),
-                ], 400);
-            }
-
-            if ($validated['amount'] > $maxAllowed) {
-                DB::rollBack();
-                return response()->json([
-                    'status'  => false,
-                    'message' => 'Maximum amount for this meter type is ₦' . number_format($maxAllowed, 2),
-                ], 400);
-            }
-
-            Log::info('Electricity purchase request', [
-                'user_id'          => auth()->id(),
-                'electric_company' => $validated['electricCompany'],
-                'package'          => $validated['package'],
-                'meter_masked'     => substr($validated['meterNumber'], 0, 4) . '****',
-                'amount'           => $validated['amount'],
-                'phone'            => $phoneNo,
-                'request_id'       => $requestId,
-            ]);
-
-            $response = ClubKonnectHelper::buyElectricity(
-                $validated['electricCompany'],
-                $validated['package'],
-                $validated['meterNumber'],
-                $validated['amount'],
-                $phoneNo,
-                $requestId
-            );
-
-            Log::info('Electricity purchase raw response', [
-                'user_id'    => auth()->id(),
-                'request_id' => $requestId,
-                'response'   => $response,
-            ]);
-
-            // Guard against ClubKonnect returning a plain error string/status
-            // (e.g. MISSING_Electricity, MISSING_MeterType, INVALID_MeterNo) instead of an order object.
-            $knownErrorStatuses = [
-                'INVALID_CREDENTIALS', 'MISSING_CREDENTIALS', 'MISSING_USERID', 'MISSING_APIKEY',
-                'MISSING_ELECTRICITY', 'MISSING_METERTYPE', 'INVALID_METERNO', 'METERTYPE_NOT_AVAILABLE',
-            ];
-
-            $statusCode = (string) ($response['statuscode'] ?? $response['StatusCode'] ?? '');
-            $statusText = strtoupper((string) ($response['status'] ?? $response['Status'] ?? ''));
-
-            $accepted = !in_array($statusText, $knownErrorStatuses)
-                && (
-                    in_array($statusCode, ['100', '200'])
-                    || in_array($statusText, ['ORDER_RECEIVED', 'ORDER_COMPLETED', 'SUCCESS'])
-                );
-
-            if ($accepted) {
-                // Persist transaction (pending or success depending on provider status code)
-                $txStatus = $statusCode === '100' ? 'pending' : 'success';
-                $transaction = Transaction::create([
-                    'reference'    => $requestId,
-                    'user_id'      => auth()->id(),
-                    'type'         => 'electricity',
-                    'channel'      => 'ClubKonnect',
-                    'provider'     => $validated['electricCompany'],
-                    'phone'        => $phoneNo,
-                    'amount'       => $validated['amount'],
-                    'meter_number' => $validated['meterNumber'],
-                    'package'      => $validated['package'],
-                    'status'       => $txStatus,
-                    'response'     => json_encode($response),
-                ]);
-
-                // Deduct user wallet for accepted orders (including status 100 pending state)
-                $wallet->decrement('balance', $validated['amount']);
-                DB::commit();
-
-                return response()->json([
-                    'status'  => true,
-                    'message' => $statusCode === '100'
-                        ? 'Order received and is being processed.'
-                        : 'Electricity purchase successful.',
-                    'data'    => [
-                        'token'          => $response['metertoken'] ?? $response['token'] ?? '',
-                        'order_id'       => $response['orderid']    ?? $response['OrderID'] ?? '',
-                        'meter_number'   => $validated['meterNumber'],
-                        'amount'         => $validated['amount'],
-                        'company'        => $validated['electricCompany'],
-                        'transaction_id' => $requestId,
-                        'new_balance'    => $wallet->fresh()->balance,
-                    ],
-                ]);
-            }
-
-            // Not accepted — special-case duplicate/txn-history responses to record a pending transaction
-            $errorMessage = $response['message']
-                ?? $response['Message']
-                ?? $response['Status']
-                ?? $response['status']
-                ?? 'Electricity purchase failed. Please try again.';
-
-            if (is_string($errorMessage) && strtoupper($errorMessage) === 'TXN_HISTORY') {
-                Log::warning('ClubKonnect returned TXN_HISTORY for electricity purchase', [
-                    'user_id'    => auth()->id(),
-                    'request_id' => $requestId,
-                    'meter'      => $validated['meterNumber'] ?? null,
-                    'raw_response' => $response,
-                ]);
-
-                // Create a pending transaction record for reconciliation but do NOT debit the user's wallet.
-                Transaction::create([
-                    'reference'    => $requestId,
-                    'user_id'      => auth()->id(),
-                    'type'         => 'electricity',
-                    'channel'      => 'ClubKonnect',
-                    'provider'     => $validated['electricCompany'],
-                    'phone'        => $phoneNo,
-                    'amount'       => $validated['amount'],
-                    'meter_number' => $validated['meterNumber'],
-                    'package'      => $validated['package'],
-                    'status'       => 'pending',
-                    'response'     => json_encode($response),
-                ]);
-
-                DB::commit();
-
-                $friendly = 'A matching transaction was found in the provider history (duplicate). If you were charged, check your transaction history or contact support.';
-                return response()->json(['status' => false, 'message' => $friendly], 400);
-            }
-
-            DB::rollBack();
-
-            $errorMessage = $response['message']
-                ?? $response['Message']
-                ?? $response['Status']
-                ?? $response['status']
-                ?? 'Electricity purchase failed. Please try again.';
-
-            // Map specific provider codes to friendly messages
-            if (is_string($errorMessage) && strtoupper($errorMessage) === 'TXN_HISTORY') {
-                Log::warning('ClubKonnect returned TXN_HISTORY for electricity purchase', [
-                    'user_id'    => auth()->id(),
-                    'request_id' => $requestId,
-                    'meter'      => $validated['meterNumber'] ?? null,
-                    'raw_response' => $response,
-                ]);
-
-                $errorMessage = 'A matching transaction was found in the provider history (duplicate). If you were charged, check your transaction history or contact support.';
-            }
-
-            return response()->json([
-                'status'  => false,
-                'message' => $errorMessage,
-            ], 400);
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            Log::error('Electricity purchase exception', [
-                'user_id' => auth()->id(),
-                'error'   => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'status'  => false,
-                'message' => 'Something went wrong. Please try again.',
-            ], 500);
+        if (!$product) {
+            return $this->fail('Please choose a valid electricity company and meter type.');
         }
+
+        $amount = round((float) $data['amount'], 2);
+
+        if ($amount < $product['min'] || $amount > $product['max']) {
+            return $this->fail('Amount must be between ₦' . number_format($product['min']) . ' and ₦' . number_format($product['max']) . '.');
+        }
+
+        $percent = $this->pricing->percentFor($company['code'], $product['id']);
+        $fee = $this->pricing->fee($amount, $percent);
+        $total = round($amount + $fee, 2);
+
+        if (abs($total - (float) $data['expected_total']) > 0.01) {
+            return $this->fail('The service charge has changed. Please refresh the page and review the new total.', 409);
+        }
+
+        $transaction = $this->purchases->purchase($request->user(), [
+            'token'           => $data['client_token'],
+            'company'         => $company['code'],
+            'company_name'    => $company['name'],
+            'meter_type'      => $product['id'],
+            'meter_type_name' => $product['type'],
+            'meter'           => $data['meterNumber'],
+            'phone'           => $data['phoneNo'],
+            'amount'          => $amount,
+            'fee'             => $fee,
+            'percent'         => $percent,
+        ]);
+
+        if (!$transaction) {
+            $balance = (float) (Wallet::where('user_id', auth()->id())->value('balance') ?? 0);
+
+            return $this->fail('Insufficient wallet balance. You need ₦' . number_format($total, 2) . ', you have ₦' . number_format($balance, 2) . '.');
+        }
+
+        return $this->result($transaction);
+    }
+
+    public function purchaseStatus(string $reference)
+    {
+        $transaction = Transaction::where('reference', $reference)
+            ->where('user_id', auth()->id())
+            ->where('type', 'electricity')
+            ->first();
+
+        return $transaction
+            ? $this->result($this->purchases->reconcile($transaction))
+            : $this->fail('Electricity purchase was not found.', 404);
+    }
+
+    /**
+     * ClubKonnect's callback is not signed, so nothing in it is believed. It only
+     * tells us which order to check with ClubKonnect using our own credentials.
+     */
+    public function handleCallback(Request $request)
+    {
+        $orderId = (string) ($request->input('orderid') ?? $request->input('OrderID') ?? '');
+        $requestId = (string) ($request->input('requestid') ?? $request->input('RequestID') ?? '');
+
+        if ($orderId !== '' || $requestId !== '') {
+            $transaction = Transaction::where('type', 'electricity')
+                ->where(function ($query) use ($orderId, $requestId) {
+                    if ($requestId !== '') {
+                        $query->where('reference', $requestId);
+                    }
+                    if ($orderId !== '') {
+                        $query->orWhere('request_id', $orderId);
+                    }
+                })
+                ->first();
+
+            if ($transaction) {
+                $this->purchases->reconcile($transaction);
+            }
+        }
+
+        return response()->json(['status' => 'received']);
     }
 
     public function renderSuccessPartial(Request $request)
@@ -460,55 +197,61 @@ class ElectricityController extends Controller
         ])->render();
     }
 
-    /**
-     * Handle ClubKonnect's async callback for electricity orders.
-     * ClubKonnect POSTs (or GETs) here with: orderid, requestid, statuscode, orderstatus, orderremark.
-     * This route must be public (no auth, no CSRF) since ClubKonnect's server calls it directly.
-     */
-    public function handleCallback(Request $request)
+    private function plansWithFees(): array
     {
-        $orderId    = $request->input('orderid');
-        $requestId  = $request->input('requestid');
-        $statusCode = (string) $request->input('statuscode');
-        $orderStatus = strtoupper((string) $request->input('orderstatus'));
+        $rates = $this->pricing->rates();
 
-        Log::info('ClubKonnect electricity callback received', [
-            'orderid'     => $orderId,
-            'requestid'   => $requestId,
-            'statuscode'  => $statusCode,
-            'orderstatus' => $orderStatus,
-        ]);
+        return array_map(function (array $company) use ($rates) {
+            $company['products'] = array_map(fn (array $product) => $product + [
+                'fee_percent' => $this->pricing->percentFor($company['code'], $product['id'], $rates),
+            ], $company['products']);
 
-        $transaction = $requestId
-            ? Transaction::where('reference', $requestId)->where('type', 'electricity')->first()
-            : null;
+            return $company;
+        }, $this->api->catalog());
+    }
 
-        if (!$transaction) {
-            Log::warning('ClubKonnect electricity callback: no matching transaction', [
-                'requestid' => $requestId,
-                'orderid'   => $orderId,
-            ]);
-            return response()->json(['status' => 'ignored'], 200);
+    private function serviceAvailable(): bool
+    {
+        if (!$this->api->configured() || !Service::where('slug', 'electricity')->value('is_active')) {
+            return false;
         }
 
-        $isCompleted = in_array($statusCode, ['200']) || $orderStatus === 'ORDER_COMPLETED';
-        $isFailed    = in_array($orderStatus, ['ORDER_FAILED', 'ORDER_CANCELED', 'ORDER_CANCELLED']);
+        $provider = Provider::where('api_identifier', 'clubkonnect-electricity')->first();
 
-        if ($isCompleted) {
-            $transaction->update(['status' => 'success']);
-        } elseif ($isFailed) {
-            // Refund the wallet if the order ultimately failed after we'd already deducted.
-            DB::transaction(function () use ($transaction) {
-                if ($transaction->status !== 'failed') {
-                    $wallet = Wallet::where('user_id', $transaction->user_id)->lockForUpdate()->first();
-                    if ($wallet) {
-                        $wallet->increment('balance', $transaction->amount);
-                    }
-                }
-                $transaction->update(['status' => 'failed']);
-            });
-        }
+        return !$provider || $provider->status !== 'inactive';
+    }
 
-        return response()->json(['status' => 'received'], 200);
+    private function result(Transaction $transaction)
+    {
+        $details = $this->purchases->details($transaction);
+        $balance = (float) (Wallet::where('user_id', $transaction->user_id)->value('balance') ?? 0);
+        $failed = $transaction->status === 'failed';
+
+        $message = match ($transaction->status) {
+            'success' => 'Electricity purchase successful.',
+            'failed'  => 'The purchase could not be completed. Your money has been returned to your wallet.',
+            default   => 'Your order is being processed. Check your transaction history for the token.',
+        };
+
+        return response()->json([
+            'status'  => !$failed,
+            'state'   => $transaction->status,
+            'message' => $message,
+            'data'    => [
+                'transaction_id' => $transaction->reference,
+                'order_id'       => $transaction->request_id,
+                'token'          => $details['token'] ?? '',
+                'meter_number'   => $transaction->recipient,
+                'amount'         => $details['meter_amount'] ?? (float) $transaction->amount,
+                'fee'            => $details['fee'] ?? 0,
+                'total'          => (float) $transaction->amount,
+                'new_balance'    => $balance,
+            ],
+        ], $failed ? 400 : 200);
+    }
+
+    private function fail(string $message, int $status = 400)
+    {
+        return response()->json(['status' => false, 'state' => 'failed', 'message' => $message], $status);
     }
 }

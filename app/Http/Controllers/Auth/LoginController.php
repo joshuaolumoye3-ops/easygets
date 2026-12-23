@@ -5,6 +5,8 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Models\User;
+use App\Services\LoginThrottle;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Mail;
 use Carbon\Carbon;
 
@@ -19,7 +21,7 @@ class LoginController extends Controller
 
     protected function sendVerificationOtp(User $user)
     {
-        $otp = rand(100000, 999999);
+        $otp = random_int(100000, 999999);
 
         \App\Models\EmailOtp::updateOrCreate(
             ['user_id' => $user->id],
@@ -40,7 +42,7 @@ class LoginController extends Controller
         }
     }
 
-    public function login(Request $request)
+    public function login(Request $request, LoginThrottle $throttle)
     {
         $credentials = $request->validate([
             'login' => 'required|string',
@@ -50,15 +52,20 @@ class LoginController extends Controller
         // Determine if the login field is email or username
         $fieldType = filter_var($credentials['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
 
+        // One network trying many accounts
+        $ipKey = 'login-ip:' . $request->ip();
+        if (RateLimiter::tooManyAttempts($ipKey, 30)) {
+            return $this->loginError('Too many sign-in attempts. Please wait a minute and try again.');
+        }
+        RateLimiter::hit($ipKey, 60);
+
         // Check if user exists before attempting login
         $user = User::where($fieldType, $credentials['login'])->first();
-        if (!$user) {
-            return back()->withErrors([
-                'login' => 'Invalid email/username or password.',
-            ])->onlyInput('login');
-        }
 
-        if ($user->isBlocked()) {
+        // Unknown names are throttled the same way, so a lock does not reveal which accounts exist.
+        $key = $user ? 'user:' . $user->id : 'name:' . sha1(mb_strtolower($credentials['login']));
+
+        if ($user && $user->isBlocked()) {
             \Log::warning('Login attempt by blocked user', [
                 'username' => $user->username,
                 'email' => $user->email,
@@ -71,13 +78,20 @@ class LoginController extends Controller
             ])->onlyInput('login');
         }
 
-        if (!Auth::attempt([$fieldType => $credentials['login'], 'password' => $credentials['password']])) {
-            $request->session()->regenerateToken();
-            return back()->withErrors([
-                'login' => 'Invalid email/username or password.',
-            ])->onlyInput('login');
+        if ($wait = $throttle->attempt($key)) {
+            return $this->lockedResponse($wait);
         }
 
+        if (!$user || !Auth::attempt([$fieldType => $credentials['login'], 'password' => $credentials['password']])) {
+            $request->session()->regenerateToken();
+
+            // This may have been the attempt that locked the account.
+            return ($wait = $throttle->lockedFor($key))
+                ? $this->lockedResponse($wait)
+                : $this->loginError('Invalid email/username or password.');
+        }
+
+        $throttle->clear($key);
         $request->session()->regenerate();
         $user = Auth::user();
 
@@ -93,6 +107,17 @@ class LoginController extends Controller
 
         return redirect()->intended(route('dashboard'))
                         ->with('success', 'Welcome back!');
+    }
+
+    private function loginError(string $message)
+    {
+        return back()->withErrors(['login' => $message])->onlyInput('login');
+    }
+
+    private function lockedResponse(int $seconds)
+    {
+        return $this->loginError('Too many wrong attempts. Sign-in is paused for ' . LoginThrottle::humanize($seconds)
+            . '. You can reset your password to get back in sooner.');
     }
 
     public function showVerifyEmailForm($userId)

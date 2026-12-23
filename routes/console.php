@@ -33,3 +33,6 @@ Schedule::command('social:check-pending-orders', ['--limit=50'])
 Schedule::command('giftcards:reconcile')->everyFiveMinutes();
 
 Schedule::command('giftcards:reconcile-withdrawals')->everyMinute()->withoutOverlapping();
+
+// Settle electricity orders that ClubKonnect had not confirmed yet
+Schedule::command('electricity:reconcile')->everyMinute()->withoutOverlapping();

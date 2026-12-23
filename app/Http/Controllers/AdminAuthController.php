@@ -4,6 +4,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Admin;
+use App\Services\LoginThrottle;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -11,7 +13,7 @@ use Illuminate\Support\Facades\Hash;
 class AdminAuthController extends Controller
 {
     
-    public function login(Request $request)
+    public function login(Request $request, LoginThrottle $throttle)
     {
         $request->validate([
             'email'    => 'required|string',
@@ -19,14 +21,26 @@ class AdminAuthController extends Controller
         ]);
 
         $login = $request->email;
+
+        $ipKey = 'admin-login-ip:' . $request->ip();
+        if (RateLimiter::tooManyAttempts($ipKey, 15)) {
+            return $this->loginError('Too many sign-in attempts. Please wait a minute and try again.');
+        }
+        RateLimiter::hit($ipKey, 60);
+
         $admin = Admin::where('email', $login)
             ->orWhere('name', $login)
             ->first();
 
-        if ($admin && $admin->status !== 'active') {
-            return back()->withErrors([
-                'email' => 'Your admin account is inactive. Please contact a super admin to reactivate it.',
-            ])->withInput();
+        $key = $admin ? 'admin:' . $admin->id : 'admin-name:' . sha1(mb_strtolower($login));
+
+        if ($wait = $throttle->attempt($key)) {
+            return $this->lockedResponse($wait);
+        }
+
+        // Only someone who knows the password is told that the account is inactive.
+        if ($admin && $admin->status !== 'active' && Hash::check($request->password, $admin->password)) {
+            return $this->loginError('Your admin account is inactive. Please contact a super admin to reactivate it.');
         }
 
         $credentials = [
@@ -41,10 +55,12 @@ class AdminAuthController extends Controller
         }
 
         if (!Auth::guard('admins')->attempt($credentials, $request->filled('remember'))) {
-            return back()->withErrors([
-                'email' => 'Invalid credentials.',
-            ])->withInput();
+            return ($wait = $throttle->lockedFor($key))
+                ? $this->lockedResponse($wait)
+                : $this->loginError('Invalid credentials.');
         }
+
+        $throttle->clear($key);
 
         // regenerate session to prevent CSRF/session fixation issues
         try {
@@ -127,9 +143,23 @@ class AdminAuthController extends Controller
         return redirect()->back()->with('success', 'Admin updated successfully!');
     }
 
-    public function logout()
+    public function logout(Request $request)
     {
-        Auth::logout();
+        // The admin guard: the default guard would leave the admin signed in.
+        Auth::guard('admins')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
         return redirect()->route('admin.login');
+    }
+
+    private function loginError(string $message)
+    {
+        return back()->withErrors(['email' => $message])->withInput(request()->only('email'));
+    }
+
+    private function lockedResponse(int $seconds)
+    {
+        return $this->loginError('Too many wrong attempts. Sign-in is paused for ' . LoginThrottle::humanize($seconds) . '.');
     }
 }
