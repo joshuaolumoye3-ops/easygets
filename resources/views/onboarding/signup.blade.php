@@ -132,7 +132,7 @@
                         <p class="error-text text-xs text-red-600 hidden">Passwords must match and be at least 6 characters.</p>
                         <div class="flex items-center space-x-2 text-sm text-gray-700">
                             <input type="checkbox" id="termsCheckbox" name="terms" class="form-checkbox text-[#03624C] rounded focus:ring-[#03624C]" />
-                            <span>Accept terms and conditions. <a href="#" class="text-blue-600 hover:underline">See here</a></span>
+                            <span>I accept the <a href="{{ route('marketing.terms') }}" target="_blank" rel="noopener" class="text-blue-600 hover:underline">Terms of Service</a> and will not use any service to scam or defraud anyone.</span>
                         </div>
                     </div>
                 </div>
