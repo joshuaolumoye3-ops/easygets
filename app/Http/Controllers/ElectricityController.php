@@ -25,7 +25,7 @@ class ElectricityController extends Controller
     public function showElectricityPlans()
     {
         return view('users.electricity', [
-            'plans'  => $this->plansWithFees(),
+            'plans'  => $this->pricedPlans(),
             'wallet' => Wallet::where('user_id', auth()->id())->first(),
         ]);
     }
@@ -34,7 +34,7 @@ class ElectricityController extends Controller
     {
         $request->validate(['electricCompany' => 'required|string|max:10']);
 
-        $company = collect($this->plansWithFees())->firstWhere('code', $request->electricCompany);
+        $company = collect($this->pricedPlans())->firstWhere('code', $request->electricCompany);
 
         return response()->json([
             'status'   => (bool) $company,
@@ -81,7 +81,6 @@ class ElectricityController extends Controller
             'meterNumber'     => ['required', 'string', 'regex:/^[A-Za-z0-9\/-]{5,30}$/'],
             'phoneNo'         => ['required', 'string', 'regex:/^0\d{10}$/'],
             'amount'          => ['required', 'numeric', 'decimal:0,2'],
-            'expected_total'  => 'required|numeric',
             'client_token'    => 'required|uuid',
             'pin'             => 'required|digits:4',
         ], [
@@ -105,19 +104,16 @@ class ElectricityController extends Controller
             return $this->fail('Please choose a valid electricity company and meter type.');
         }
 
-        $amount = round((float) $data['amount'], 2);
-
-        if ($amount < $product['min'] || $amount > $product['max']) {
-            return $this->fail('Amount must be between ₦' . number_format($product['min']) . ' and ₦' . number_format($product['max']) . '.');
-        }
-
+        // "amount" is what the customer pays. Our charge is inside it.
+        $total = round((float) $data['amount'], 2);
         $percent = $this->pricing->percentFor($company['code'], $product['id']);
-        $fee = $this->pricing->fee($amount, $percent);
-        $total = round($amount + $fee, 2);
+        $limits = $this->pricing->priceLimits($product['min'], $product['max'], $percent);
 
-        if (abs($total - (float) $data['expected_total']) > 0.01) {
-            return $this->fail('The service charge has changed. Please refresh the page and review the new total.', 409);
+        if ($total < $limits['min'] || $total > $limits['max']) {
+            return $this->fail('Amount must be between ₦' . number_format($limits['min']) . ' and ₦' . number_format($limits['max']) . '.');
         }
+
+        ['meter' => $meterAmount, 'fee' => $fee] = $this->pricing->split($total, $percent);
 
         $transaction = $this->purchases->purchase($request->user(), [
             'token'           => $data['client_token'],
@@ -127,7 +123,7 @@ class ElectricityController extends Controller
             'meter_type_name' => $product['type'],
             'meter'           => $data['meterNumber'],
             'phone'           => $data['phoneNo'],
-            'amount'          => $amount,
+            'amount'          => $meterAmount,
             'fee'             => $fee,
             'percent'         => $percent,
         ]);
@@ -197,14 +193,17 @@ class ElectricityController extends Controller
         ])->render();
     }
 
-    private function plansWithFees(): array
+    /** The catalogue as customers see it: limits include our charge, the rate itself is not sent. */
+    private function pricedPlans(): array
     {
         $rates = $this->pricing->rates();
 
         return array_map(function (array $company) use ($rates) {
-            $company['products'] = array_map(fn (array $product) => $product + [
-                'fee_percent' => $this->pricing->percentFor($company['code'], $product['id'], $rates),
-            ], $company['products']);
+            $company['products'] = array_map(fn (array $product) => array_merge($product, $this->pricing->priceLimits(
+                $product['min'],
+                $product['max'],
+                $this->pricing->percentFor($company['code'], $product['id'], $rates)
+            )), $company['products']);
 
             return $company;
         }, $this->api->catalog());
@@ -242,9 +241,7 @@ class ElectricityController extends Controller
                 'order_id'       => $transaction->request_id,
                 'token'          => $details['token'] ?? '',
                 'meter_number'   => $transaction->recipient,
-                'amount'         => $details['meter_amount'] ?? (float) $transaction->amount,
-                'fee'            => $details['fee'] ?? 0,
-                'total'          => (float) $transaction->amount,
+                'amount'         => (float) $transaction->amount,
                 'new_balance'    => $balance,
             ],
         ], $failed ? 400 : 200);

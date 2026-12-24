@@ -936,7 +936,7 @@ function openSocialModal(boostId) {
                         </div>
                         <div>
                             <p class="font-semibold text-gray-800">${boost.service_name}</p>
-                            <p class="text-xs text-gray-500">${boost.category} · via ${boost.provider_label || 'MoreThanPanel'}</p>
+                            <p class="text-xs text-gray-500">${boost.category}${boost.provider_label ? ` · ${boost.provider_label}` : ''}</p>
                         </div>
                     </div>
                     <span id="modal-status-badge" class="px-2 py-1 text-xs font-semibold rounded-full ${badgeClass(rawStatus)}">
@@ -1934,7 +1934,7 @@ function openRentalModal(id) {
             </section>
             <form id="rentalRemarkForm" class="border-t border-gray-200 pt-4"><label for="rentalRemark" class="block text-sm font-semibold text-gray-800">Private note</label><div class="mt-2 flex gap-2"><input id="rentalRemark" maxlength="200" value="${rentalEscape(rental.remark || '')}" placeholder="For example, personal account" class="min-w-0 flex-1 border border-gray-300 px-3 py-2 text-sm focus:border-emerald-700 focus:outline-none"><button class="bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-black">Save</button></div><p id="rentalRemarkStatus" class="mt-2 hidden text-xs"></p></form>
             ${canRenew ? `<form id="rentalRenewForm" class="border-t border-gray-200 pt-4"><h3 class="font-bold text-gray-900">Renew this number</h3><p class="mt-1 text-xs leading-5 text-gray-500">Renewal must complete before the provider reservation deadline above.</p><div class="mt-3 grid grid-cols-2 gap-2"><input id="rentalRenewMonths" type="number" inputmode="numeric" min="1" max="120" value="1" class="border border-gray-300 px-3 py-2 text-sm"><input id="rentalRenewPin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Transaction PIN" class="border border-gray-300 px-3 py-2 text-sm"></div><p class="mt-2 text-sm font-semibold text-gray-900">Estimated total: <span id="rentalRenewTotal">₦${Number(rental.monthly_price || 0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></p><button id="rentalRenewButton" class="mt-2 w-full bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900">Renew number</button><p id="rentalRenewStatus" class="mt-2 hidden text-sm" role="status"></p></form>` : ''}
-            <p class="text-xs leading-5 text-gray-500">SMS is received and displayed here. SMS-Bus does not document outbound messaging through this rental API.</p>
+            <p class="text-xs leading-5 text-gray-500">Incoming SMS is received and displayed here. This number cannot send messages.</p>
         </div>`;
 
     rentalMessagePage = 1;
@@ -2025,7 +2025,7 @@ async function cancelRental(event, rental) {
     const pin = document.getElementById('rentalCancelPin').value;
     button.disabled = true;
     button.textContent = 'Cancelling…';
-    status.textContent = 'Checking messages and confirming cancellation with SMS-Bus.';
+    status.textContent = 'Checking messages and confirming cancellation.';
     status.className = 'mt-2 text-sm text-slate-600';
     status.classList.remove('hidden');
     try {
@@ -2058,7 +2058,7 @@ async function renewRental(event, rental) {
     button.disabled = true;
     button.textContent = 'Processing…';
     status.classList.remove('hidden');
-    status.textContent = 'Confirming renewal with SMS-Bus.';
+    status.textContent = 'Confirming your renewal.';
     status.className = 'mt-2 text-sm text-gray-500';
     try {
         const response = await fetch(rental.renew_url, {method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]').content},body:JSON.stringify({months:Number(document.getElementById('rentalRenewMonths').value),pin:document.getElementById('rentalRenewPin').value})});

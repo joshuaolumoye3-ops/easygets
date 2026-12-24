@@ -20,8 +20,8 @@ class SocialBoostController extends Controller
 
     /** slug => ['label' => ..., 'helper' => FQCN] */
     protected const PROVIDERS = [
-        'morethanpanel' => ['label' => 'Provider 1', 'cache' => 'mtp_services.json', 'route' => 'provider1'],
-        'fivesmm'       => ['label' => 'Provider 2', 'cache' => 'fivesmm_services.json', 'route' => 'provider2'],
+        'morethanpanel' => ['label' => 'Server 1', 'cache' => 'mtp_services.json', 'route' => 'provider1'],
+        'fivesmm'       => ['label' => 'Server 2', 'cache' => 'fivesmm_services.json', 'route' => 'provider2'],
     ];
 
     /** Internal slug → URL slug (e.g. 'morethanpanel' → 'provider1') */

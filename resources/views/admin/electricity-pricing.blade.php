@@ -6,7 +6,7 @@
     <div style="padding:30px 28px; max-width:960px;">
         <h1 style="font-size:24px; font-weight:700; margin-bottom:6px;">Electricity pricing</h1>
         <p style="color:#9ca3af; font-size:14px; margin-bottom:22px;">
-            The service charge is a percentage added on top of the amount. At 2%, a ₦5,000 purchase costs the customer ₦5,100 and the meter receives ₦5,000.
+            The percentage is built into the price and is never shown to customers. At 2%, a customer who pays ₦5,100 gets ₦5,000 on the meter.
         </p>
 
         @if (session('error') || $errors->any())

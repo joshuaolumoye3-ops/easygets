@@ -33,7 +33,7 @@
                 $title = match ($txn->type) {
                     'giftcard_withdrawal' => 'Gift card withdrawal',
                     'giftcard_balance_adjustment' => 'Gift card balance ' . ($adjustmentAction === 'add' ? 'credit' : 'debit'),
-                    default => $txn->title ?? ucfirst(str_replace('_', ' ', $txn->type)),
+                    default => \App\Support\PublicText::clean($txn->title) ?: ucfirst(str_replace('_', ' ', $txn->type)),
                 };
                 $isCredit = $txn->type === 'payment' || ($txn->type === 'giftcard_balance_adjustment' && $adjustmentAction === 'add');
 
@@ -97,8 +97,7 @@
                         ? ((is_string($txn->response) ? json_decode($txn->response, true) : $txn->response)['token']
                             ?? (is_string($txn->response) ? json_decode($txn->response, true) : $txn->response)['metertoken'] ?? null)
                         : null,
-                    'channel'     => $txn->channel,
-                    'provider'    => $txn->provider,
+                    'provider'    => \App\Support\PublicText::label($txn->provider),
                     'phone'       => $txn->phone,
                     'recipient'   => $txn->recipient,
                     'created_at'  => $txn->created_at->toISOString(),

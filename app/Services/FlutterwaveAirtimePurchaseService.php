@@ -200,7 +200,7 @@ class FlutterwaveAirtimePurchaseService
         }
 
         if ($providerStatus === 'pending') {
-            return $this->result(true, 'processing', 'Flutterwave is still processing this airtime purchase.', 202, [
+            return $this->result(true, 'processing', 'Your airtime purchase is still being processed.', 202, [
                 'transaction_reference' => $reference,
             ]);
         }
@@ -311,7 +311,7 @@ class FlutterwaveAirtimePurchaseService
                 ]);
             }
 
-            return $this->result(false, 'failed', 'Flutterwave could not complete the airtime purchase. The deducted amount has been refunded.', 200, [
+            return $this->result(false, 'failed', 'The airtime purchase could not be completed. The deducted amount has been refunded.', 200, [
                 'transaction_reference' => $reference,
                 'wallet_refunded' => $walletRefund,
                 'referral_refunded' => $referralRefund,
@@ -359,7 +359,7 @@ class FlutterwaveAirtimePurchaseService
 
     private function processingResult(Transaction $transaction): array
     {
-        return $this->result(true, 'processing', 'Flutterwave is still processing this airtime purchase.', 202, [
+        return $this->result(true, 'processing', 'Your airtime purchase is still being processed.', 202, [
             'transaction_reference' => $transaction->reference,
             'transaction_id' => $transaction->id,
             'status_url' => route('airtime.purchase.status', ['reference' => $transaction->reference]),

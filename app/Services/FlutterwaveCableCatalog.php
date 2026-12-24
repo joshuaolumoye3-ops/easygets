@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Log;
 
 class FlutterwaveCableCatalog
 {
-    private const CACHE_KEY = 'flutterwave:cable-catalog:v1';
+    private const CACHE_KEY = 'flutterwave:cable-catalog:v2';
 
     public function __construct(private FlutterwaveClient $client) {}
 
@@ -70,7 +70,7 @@ class FlutterwaveCableCatalog
                 }
 
                 $itemCode = (string) $item['item_code'];
-                $name = trim((string) ($item['short_name'] ?? $item['name']));
+                $name = $this->packageName($item, $provider);
                 $plans[] = [
                     'product_code' => $billerCode.'_'.$itemCode,
                     'biller_code' => $billerCode,
@@ -104,6 +104,24 @@ class FlutterwaveCableCatalog
         }
 
         return null;
+    }
+
+    /**
+     * Flutterwave puts the package name in different fields for different billers,
+     * and some of them only hold the company ("DSTV", "DSTV Payment").
+     */
+    private function packageName(array $item, string $provider): string
+    {
+        $generic = [$provider, $provider.' payment', $provider.' box office', $provider.' boxoffice'];
+
+        foreach (['biller_name', 'short_name', 'name'] as $field) {
+            $value = trim((string) ($item[$field] ?? ''));
+            if ($value !== '' && ! in_array(strtolower($value), $generic, true)) {
+                return $value;
+            }
+        }
+
+        return trim((string) ($item['short_name'] ?? $item['name']));
     }
 
     private function providerName(string $name): ?string

@@ -32,7 +32,7 @@
             <section class="px-4 py-16 text-center" role="status">
                 <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-50 text-3xl">🌍</div>
                 <h2 class="mt-5 text-lg font-bold text-slate-900">No rental areas available</h2>
-                <p class="mx-auto mt-2 max-w-xs text-sm leading-6 text-slate-500">SMS-Bus did not return any available countries. Please try again shortly.</p>
+                <p class="mx-auto mt-2 max-w-xs text-sm leading-6 text-slate-500">No countries are available at the moment. Please try again shortly.</p>
                 <button type="button" onclick="window.location.reload()" class="mt-5 rounded-xl bg-emerald-800 px-5 py-3 text-sm font-bold text-white">Try again</button>
             </section>
         @else

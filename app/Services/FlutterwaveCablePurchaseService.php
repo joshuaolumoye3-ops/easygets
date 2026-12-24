@@ -34,8 +34,14 @@ class FlutterwaveCablePurchaseService
             return ['ok' => false, 'message' => 'The selected cable package is unavailable.', 'customer_name' => null];
         }
 
-        $validated = $this->flutterwave->validateBillCustomer($plan['item_code'], $smartcard);
+        $validated = $this->flutterwave->validateBillCustomer($plan['item_code'], $smartcard, $plan['biller_code']);
         if (! $validated['ok'] || ! is_array($validated['data'])) {
+            Log::warning('Cable smartcard check refused', [
+                'item_code' => $plan['item_code'],
+                'http' => $validated['http'],
+                'message' => $validated['message'],
+            ]);
+
             return ['ok' => false, 'message' => 'We could not verify this smartcard/IUC number.', 'customer_name' => null];
         }
 
@@ -183,9 +189,17 @@ class FlutterwaveCablePurchaseService
                 $smartcard,
                 (float) $plan['api_price'],
                 $reference,
-                $plan['type'],
+                null,
                 'NG'
             );
+
+            if (! $providerResult['ok']) {
+                Log::error('Cable payment not accepted', [
+                    'reference' => $reference,
+                    'http' => $providerResult['http'],
+                    'message' => $providerResult['message'],
+                ]);
+            }
 
             $providerData = is_array($providerResult['data'] ?? null) ? $providerResult['data'] : [];
             $providerReference = (string) ($providerData['tx_ref'] ?? '');
@@ -252,7 +266,7 @@ class FlutterwaveCablePurchaseService
         }
 
         if ($providerStatus === 'pending') {
-            return $this->result(true, 'processing', 'Flutterwave is still processing this cable purchase.', 202, [
+            return $this->result(true, 'processing', 'Your cable TV purchase is still being processed.', 202, [
                 'transaction_reference' => $reference,
             ]);
         }
@@ -362,7 +376,7 @@ class FlutterwaveCablePurchaseService
                 ]);
             }
 
-            return $this->result(false, 'failed', 'Flutterwave could not complete the cable purchase. The deducted amount has been refunded.', 200, [
+            return $this->result(false, 'failed', 'The cable TV purchase could not be completed. The deducted amount has been refunded.', 200, [
                 'transaction_reference' => $reference,
                 'wallet_refunded' => $walletRefund,
                 'referral_refunded' => $referralRefund,
@@ -410,7 +424,7 @@ class FlutterwaveCablePurchaseService
 
     private function processingResult(Transaction $transaction): array
     {
-        return $this->result(true, 'processing', 'Flutterwave is still processing this cable purchase.', 202, [
+        return $this->result(true, 'processing', 'Your cable TV purchase is still being processed.', 202, [
             'transaction_reference' => $transaction->reference,
             'transaction_id' => $transaction->id,
             'status_url' => route('cabletv.purchase.status', ['reference' => $transaction->reference]),

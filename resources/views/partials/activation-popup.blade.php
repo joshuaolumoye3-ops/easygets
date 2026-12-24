@@ -7,7 +7,7 @@
     <div class="flex-grow text-center">
         <p class="text-xs text-gray-500">ID: 502570327</p>
         <h1 class="text-xl font-bold text-gray-800">WhatsApp</h1>
-        <p class="text-sm text-gray-400">Network: provider 2</p>
+        <p class="text-sm text-gray-400">Network: Server 2</p>
     </div>
     <div class="w-6"></div>
 </div>

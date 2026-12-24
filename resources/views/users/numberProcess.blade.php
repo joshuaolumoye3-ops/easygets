@@ -94,9 +94,9 @@
                 @if(isset($purchase['provider']))
                     <span class="text-xs text-green-700 font-medium uppercase tracking-wide">
                         @if(in_array($purchase['provider'], ['provider1', '5sim']))
-                            Provider 1
+                            Server 1
                         @else
-                            Provider 2
+                            Server 2
                         @endif
                     </span>
                 @endif

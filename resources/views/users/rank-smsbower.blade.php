@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Select Rank - Provider 2')
+@section('title', 'Select Rank - Server 2')
 
 @section('content')
 <div class="bg-gray-50 min-h-screen font-[Inter]">

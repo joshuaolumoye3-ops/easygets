@@ -10,7 +10,7 @@
                 <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m15 18-6-6 6-6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
             <div>
-                <p class="text-xs font-bold uppercase text-emerald-700">SMS-Bus · Long-term</p>
+                <p class="text-xs font-bold uppercase text-emerald-700">Long-term rental</p>
                 <h1 class="text-2xl font-bold text-gray-950">Rent a number</h1>
             </div>
         </div>
@@ -29,7 +29,7 @@
     @if($areas->isEmpty())
         <section class="border-y border-amber-200 bg-amber-50 px-5 py-6" role="status">
             <h2 class="font-bold text-amber-950">Rental areas are temporarily unavailable</h2>
-            <p class="mt-1 text-sm text-amber-900">We could not load current availability from SMS-Bus. Please try again shortly.</p>
+            <p class="mt-1 text-sm text-amber-900">We could not load current availability. Please try again shortly.</p>
             <button type="button" onclick="window.location.reload()" class="mt-4 rounded-lg bg-amber-900 px-4 py-2 text-sm font-semibold text-white">Try again</button>
         </section>
     @else
@@ -62,7 +62,7 @@
 
             <aside class="h-fit border-t border-gray-200 pt-5 lg:sticky lg:top-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
                 <h2 class="text-lg font-bold text-gray-950">Rental details</h2>
-                <p class="mt-1 text-sm text-gray-500">The number is rented for your account. The selected service is a personal label; SMS-Bus does not reserve a rental for one specific app.</p>
+                <p class="mt-1 text-sm text-gray-500">The number is rented for your account. The selected service is a personal label; We do not reserve a rental for one specific app.</p>
 
                 <label class="mt-5 block text-sm font-semibold text-gray-700" for="purposeSelect">Intended service <span class="font-normal text-gray-400">(optional)</span></label>
                 <select id="purposeSelect" class="mt-2 w-full border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700">
@@ -173,4 +173,4 @@
     });
 })();
 </script>
-@endsection
+@endsection

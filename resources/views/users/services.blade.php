@@ -40,7 +40,7 @@
             <div class="mb-4 p-3 bg-yellow-50 border border-yellow-100 rounded-lg flex items-center justify-between">
                 <div class="text-sm text-yellow-800">
                     Showing services from
-                    {{ $activeProvider === 'provider1' ? 'Provider 1' : ($activeProvider === 'provider2' ? 'Provider 2' : 'Provider 3') }}
+                    {{ $activeProvider === 'provider1' ? 'Server 1' : ($activeProvider === 'provider2' ? 'Server 2' : 'Server 3') }}
                 </div>
                 <a href="{{ route('services.list') }}" class="text-sm text-yellow-700 underline">Show all</a>
             </div>
@@ -136,7 +136,7 @@
         <div class="bg-gradient-to-r from-green-600 to-green-700 p-6">
             <div class="flex justify-between items-center">
                 <div>
-                    <h2 id="modalServiceTitle" class="text-xl font-bold text-white">Select Provider</h2>
+                    <h2 id="modalServiceTitle" class="text-xl font-bold text-white">Select Server</h2>
                     <p class="text-green-100 text-sm mt-1">Choose your preferred SMS provider</p>
                 </div>
                 <button onclick="closeProviderModal()" class="text-white hover:text-gray-200 transition">
@@ -149,7 +149,7 @@
 
         <div class="p-6 space-y-4">
 
-            {{-- Provider 1: 5sim --}}
+            {{-- Server 1: 5sim --}}
             @if($hasFivesim ?? false)
             <button onclick="selectProvider('provider1')"
                     class="w-full group p-5 border-2 border-gray-200 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition-all duration-200">
@@ -158,7 +158,7 @@
                         EG1
                     </div>
                     <div class="flex-1 text-left">
-                        <h3 class="font-bold text-gray-800 group-hover:text-blue-700 transition">Provider 1</h3>
+                        <h3 class="font-bold text-gray-800 group-hover:text-blue-700 transition">Server 1</h3>
                         <div class="flex items-center space-x-2 mt-1">
                             <span class="inline-block w-2 h-2 bg-green-500 rounded-full"></span>
                             <span class="text-xs text-gray-600">Global coverage, multiple operators</span>
@@ -174,7 +174,7 @@
                 <div class="flex items-center space-x-4">
                     <div class="w-12 h-12 bg-gray-400 rounded-lg flex items-center justify-center text-white font-bold text-lg">EG1</div>
                     <div class="flex-1 text-left">
-                        <h3 class="font-bold text-gray-600">Provider 1 (Unavailable)</h3>
+                        <h3 class="font-bold text-gray-600">Server 1 (Unavailable)</h3>
                         <div class="flex items-center space-x-2 mt-1">
                             <span class="inline-block w-2 h-2 bg-red-400 rounded-full"></span>
                             <span class="text-xs text-gray-500">Not configured — contact admin</span>
@@ -184,7 +184,7 @@
             </button>
             @endif
 
-            {{-- Provider 2: SMSBower (new) --}}
+            {{-- Server 2: SMSBower (new) --}}
             @if($hasSmsBower ?? false)
             <button onclick="selectProvider('provider2')"
                     class="w-full group p-5 border-2 border-gray-200 rounded-xl hover:border-green-500 hover:bg-green-50 transition-all duration-200">
@@ -193,7 +193,7 @@
                         EG2
                     </div>
                     <div class="flex-1 text-left">
-                        <h3 class="font-bold text-gray-800 group-hover:text-green-700 transition">Provider 2</h3>
+                        <h3 class="font-bold text-gray-800 group-hover:text-green-700 transition">Server 2</h3>
                         <div class="flex items-center space-x-2 mt-1">
                             <span class="inline-block w-2 h-2 bg-green-500 rounded-full"></span>
                             <span class="text-xs text-gray-600">Fast & reliable</span>
@@ -209,7 +209,7 @@
                 <div class="flex items-center space-x-4">
                     <div class="w-12 h-12 bg-gray-400 rounded-lg flex items-center justify-center text-white font-bold text-lg">EG2</div>
                     <div class="flex-1 text-left">
-                        <h3 class="font-bold text-gray-600">Provider 2 (Unavailable)</h3>
+                        <h3 class="font-bold text-gray-600">Server 2 (Unavailable)</h3>
                         <div class="flex items-center space-x-2 mt-1">
                             <span class="inline-block w-2 h-2 bg-red-400 rounded-full"></span>
                             <span class="text-xs text-gray-500">Not configured — contact admin</span>
@@ -219,7 +219,7 @@
             </button>
             @endif
 
-            {{-- Provider 3: SMS-Bus (was provider2) --}}
+            {{-- Server 3: SMS-Bus (was provider2) --}}
             @if($hasSmsbus ?? false)
             <button onclick="selectProvider('provider3')"
                     class="w-full group p-5 border-2 border-gray-200 rounded-xl hover:border-purple-500 hover:bg-purple-50 transition-all duration-200">
@@ -228,7 +228,7 @@
                         EG3
                     </div>
                     <div class="flex-1 text-left">
-                        <h3 class="font-bold text-gray-800 group-hover:text-purple-700 transition">Provider 3</h3>
+                        <h3 class="font-bold text-gray-800 group-hover:text-purple-700 transition">Server 3</h3>
                         <div class="flex items-center space-x-2 mt-1">
                             <span class="inline-block w-2 h-2 bg-green-500 rounded-full"></span>
                             <span class="text-xs text-gray-600">Wide country coverage</span>
@@ -244,7 +244,7 @@
                 <div class="flex items-center space-x-4">
                     <div class="w-12 h-12 bg-gray-400 rounded-lg flex items-center justify-center text-white font-bold text-lg">EG3</div>
                     <div class="flex-1 text-left">
-                        <h3 class="font-bold text-gray-600">Provider 3 (Currently not available)</h3>
+                        <h3 class="font-bold text-gray-600">Server 3 (Currently not available)</h3>
                         <div class="flex items-center space-x-2 mt-1">
                             <span class="inline-block w-2 h-2 bg-red-400 rounded-full"></span>
                             <span class="text-xs text-gray-500">Currently not available — contact admin</span>
@@ -354,14 +354,12 @@
             return;
         }
 
-        // provider3 = SMS-Bus — when no specific service is chosen, show the provider-filtered
         // service catalog so the API-backed list can load via /services?provider=provider3.
         if (!target) {
             window.location.href = '/app/services?provider=provider3';
             return;
         }
 
-        // If a service has already been picked, use the numeric project ID for SMS-Bus,
         // because that endpoint expects projectId rather than a code string.
         window.location.href = `/app/services/${serviceId || target}/countries-provider3`;
     }

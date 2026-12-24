@@ -8,7 +8,7 @@
 @if(!isset($selectedProvider) || (!$selectedProvider && !empty($providers)))
     <div id="providerPickerModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
         <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
-            <h3 class="text-lg font-bold text-gray-800 mb-2">Choose a Provider</h3>
+            <h3 class="text-lg font-bold text-gray-800 mb-2">Choose a Server</h3>
             <p class="text-sm text-gray-600 mb-4">Pick which panel should fulfill your boost.</p>
             <div class="space-y-3">
                 @foreach($providers as $slug => $label)

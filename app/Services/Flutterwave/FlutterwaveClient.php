@@ -64,16 +64,19 @@ class FlutterwaveClient
         return $this->request('GET', '/billers/' . $this->billCode($billerCode) . '/items');
     }
 
-    public function validateBillCustomer(string $itemCode, string $customer): array
+    public function validateBillCustomer(string $itemCode, string $customer, ?string $billerCode = null): array
     {
         $customer = trim($customer);
         if ($customer === '' || strlen($customer) > 64 || !preg_match('/^[A-Za-z0-9+._-]+$/D', $customer)) {
             throw new \InvalidArgumentException('Invalid bill customer identifier.');
         }
 
-        return $this->request('GET', '/bill-items/' . $this->billCode($itemCode) . '/validate', [
-            'customer' => $customer,
-        ]);
+        $query = ['customer' => $customer];
+        if ($billerCode !== null) {
+            $query['code'] = $this->billCode($billerCode);
+        }
+
+        return $this->request('GET', '/bill-items/' . $this->billCode($itemCode) . '/validate', $query);
     }
 
     /**
@@ -270,4 +273,4 @@ class FlutterwaveClient
     {
         return ['ok' => $ok, 'http' => $http, 'message' => $message, 'data' => $data, 'ambiguous' => $ambiguous];
     }
-}
+}

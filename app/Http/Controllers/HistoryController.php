@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\PublicText;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -44,7 +45,7 @@ class HistoryController extends Controller
                     'id'            => $activation->id,
                     'request_id'    => $activation->request_id ?? '',
                     'number'        => $activation->phone ?? '',
-                    'service_name'  => $activation->service_name ?? $activation->provider ?? '',
+                    'service_name'  => PublicText::clean($activation->service_name ?? $activation->provider ?? ''),
                     'service_logo'  => $activation->service_logo ?? '',
                     'country_name'  => $activation->country_name ?? 'Unknown',
                     'country_code'  => $countryCode,
@@ -72,11 +73,10 @@ class HistoryController extends Controller
                     'id'               => $boost->id,
                     'reference'        => $boost->reference,
                     'request_id'       => $boost->request_id,
-                    'service_name'     => $boost->service_name ?? $boost->provider ?? 'Social Boost',
+                    'service_name'     => PublicText::clean($boost->service_name ?? $boost->provider) ?: 'Social Boost',
                     'service_logo'     => $boost->service_logo ?? '🚀',
                     'category'         => $responseData['category'] ?? 'Social Media',
-                        'provider_label'   => $responseData['provider_label'] ?? 'Provider 1',
-                        'smm_provider'     => $responseData['smm_provider'] ?? 'morethanpanel',
+                        'provider_label'   => PublicText::clean($responseData['provider_label'] ?? 'Server 1'),
                     'link'             => $responseData['link'] ?? $boost->account ?? null,
                     'quantity'         => $responseData['quantity'] ?? 0,
                     'start_count'      => $responseData['start_count'] ?? null,
@@ -241,7 +241,7 @@ class HistoryController extends Controller
             // Cancelled on provider side
             if ($statusResponse === 'STATUS_CANCEL') {
                 $this->refunds()->expireAndRefund($activation->id);
-                return response()->json(['success' => false, 'status' => 'expired', 'message' => 'Activation cancelled by provider']);
+                return response()->json(['success' => false, 'status' => 'expired', 'message' => 'This activation was cancelled']);
             }
 
             // Still waiting
@@ -293,7 +293,7 @@ class HistoryController extends Controller
                 return response()->json(['success' => false, 'status' => 'expired', 'message' => 'Number expired or released']);
             }
 
-            return response()->json(['success' => false, 'status' => 'pending', 'message' => $data['message'] ?? 'SMS not received yet']);
+            return response()->json(['success' => false, 'status' => 'pending', 'message' => 'SMS not received yet']);
         } catch (\Exception $e) {
             Log::error('SMS-Bus SMS fetch error', ['error' => $e->getMessage(), 'request_id' => $activation->request_id]);
             return response()->json(['success' => false, 'message' => 'Error fetching SMS', 'status' => 'pending'], 500);
@@ -376,7 +376,7 @@ class HistoryController extends Controller
             $statusResponse = $helper->getOrderStatus($transaction->request_id);
 
             if (!$statusResponse || isset($statusResponse['error'])) {
-                return response()->json(['success' => false, 'message' => $statusResponse['error'] ?? 'Unable to fetch status', 'status' => $transaction->status]);
+                return response()->json(['success' => false, 'message' => 'Unable to fetch status', 'status' => $transaction->status]);
             }
 
             $mtpStatus   = $statusResponse['status'] ?? 'Pending';

@@ -248,28 +248,27 @@ class Controller
             return response()->json([
                 'success' => true,
                 'data' => [
-                    'fivesim' => [
+                    'server1' => [
                         'config_ok' => $fivesimConfigOk,
                         'provider_available' => $fivesimProviderAvailable,
                         'probe_ok' => $fivesimProbe,
-                        'probe_msg' => $fivesimProbeMsg,
                     ],
-                    'smsbower' => [
+                    'server2' => [
                         'config_ok' => $smsbowerConfigOk,
                         'provider_available' => $smsbowerProviderAvailable,
                         'probe_ok' => $smsbowerProbe,
-                        'probe_msg' => $smsbowerProbeMsg,
                     ],
-                    'smsbus' => [
+                    'server3' => [
                         'config_ok' => $smsbusConfigOk,
                         'provider_available' => $smsbusProviderAvailable,
                         'probe_ok' => $smsbusProbe,
-                        'probe_msg' => $smsbusProbeMsg,
                     ],
                 ],
             ]);
         } catch (\Exception $e) {
-            return response()->json(['success' => false, 'error' => $e->getMessage()], 500);
+            Log::error('Number server status check failed', ['error' => $e->getMessage()]);
+
+            return response()->json(['success' => false, 'error' => 'Status is unavailable right now.'], 500);
         }
     }
 

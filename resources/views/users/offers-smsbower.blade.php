@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Select Number - Provider 2')
+@section('title', 'Select Number - Server 2')
 
 @section('content')
 <div class="bg-gray-50 min-h-screen font-[Inter]">
@@ -88,4 +88,4 @@
         document.getElementById('purchaseForm').submit();
     }
 </script>
-@endsection
+@endsection

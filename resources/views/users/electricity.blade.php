@@ -104,8 +104,6 @@
             </div>
             
 
-            <input type="hidden" id="minAmount" name="minAmount">
-            <input type="hidden" id="maxAmount" name="maxAmount">
 
             <!-- Pay Button -->
             <div class="justify-center flex items-center">
@@ -222,7 +220,7 @@ const walletBalance = {{ $wallet->balance ?? 0 }};
  * Normalized plans from backend — each item is:
  *   { code: "07", name: "Ibadan Electric", products: [{ id: "01", type: "Prepaid", min: 1000, max: 200000 }] }
  *
- * "code" is the numeric ElectricCompany value the ClubKonnect API requires.
+ * "code" identifies the electricity company.
  */
 const plans = @json($plans);
 
@@ -242,21 +240,13 @@ function newToken() {
     return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 }
 
-function charges(amount) {
-    const fee = Math.round(amount * (selectedProduct?.fee_percent || 0) + Number.EPSILON) / 100;
-    return { fee, total: Math.round((amount + fee) * 100) / 100 };
-}
-
 function updateAmountHint() {
     const hint = document.getElementById('amountLimits');
     if (!selectedProduct) return hint.classList.add('hidden');
 
     const amount = parseFloat(document.getElementById('amount').value) || 0;
     let text = `Min: ${money(selectedProduct.min)} – Max: ${money(selectedProduct.max)}`;
-    if (selectedProduct.fee_percent > 0) {
-        text += ` · Service charge ${selectedProduct.fee_percent}%`;
-        if (amount > 0) text += ` · You pay ${money(charges(amount).total)}`;
-    }
+    if (amount > 0) text += ` · You pay ${money(amount)}`;
     hint.textContent = text;
     hint.classList.remove('hidden');
 }
@@ -332,7 +322,7 @@ function resetMeterVerification() {
 }
 
 // ============================================================================
-// METER VERIFICATION (backend route → ClubKonnect API)
+// METER VERIFICATION
 // Sends: electricCompany (numeric code), meterNo, meterType
 // ============================================================================
 async function verifyMeter(electricCompanyCode, meterTypeCode, meterNumber) {
@@ -454,8 +444,6 @@ document.getElementById('openServiceProvider').addEventListener('click', () => {
             document.querySelector('.package-text').textContent = 'Choose a Meter Type';
             document.querySelector('.package-text').classList.add('text-gray-400');
             document.getElementById('packageInput').value  = '';
-            document.getElementById('minAmount').value     = '';
-            document.getElementById('maxAmount').value     = '';
             document.getElementById('amountLimits').classList.add('hidden');
             document.getElementById('meterNumber').value  = '';
             resetMeterVerification();
@@ -508,8 +496,6 @@ document.getElementById('openPackage').addEventListener('click', () => {
             const amountInput = document.getElementById('amount');
             amountInput.min   = Math.floor(product.min);
             amountInput.max   = Math.ceil(product.max);
-            document.getElementById('minAmount').value = product.min;
-            document.getElementById('maxAmount').value = product.max;
 
             updateAmountHint();
 
@@ -567,11 +553,10 @@ document.addEventListener('DOMContentLoaded', function () {
         if (selectedProduct.max && amount > selectedProduct.max) {
             return showModal('Error', `Maximum amount for this meter type is ₦${selectedProduct.max.toLocaleString()}.`, 'text-red-600');
         }
-        const { fee, total } = charges(amount);
-        if (walletBalance < total) {
+        if (walletBalance < amount) {
             return showModal(
                 'Insufficient Balance',
-                `Your balance (₦${walletBalance.toLocaleString()}) is not enough for ₦${total.toLocaleString()}. Please fund your wallet.`,
+                `Your balance (₦${walletBalance.toLocaleString()}) is not enough for ₦${amount.toLocaleString()}. Please fund your wallet.`,
                 'text-red-600'
             );
         }
@@ -583,7 +568,6 @@ document.addEventListener('DOMContentLoaded', function () {
             <div><strong>Phone:</strong> ${phoneNo}</div>
             ${customerName ? `<div><strong>Customer:</strong> ${esc(customerName)}</div>` : ''}
             <div><strong>Amount:</strong> ₦${amount.toLocaleString()}</div>
-            ${fee > 0 ? `<div><strong>Service charge:</strong> ${money(fee)}</div><div><strong>Total:</strong> ${money(total)}</div>` : ''}
             <div class="mt-2 font-semibold text-green-700"><strong>Wallet Balance:</strong> ₦${walletBalance.toLocaleString()}</div>`;
 
         clientToken = newToken();
@@ -622,7 +606,6 @@ document.addEventListener('DOMContentLoaded', function () {
         formData.append('meterNumber',     document.getElementById('meterNumber').value);
         formData.append('phoneNo',         document.getElementById('phoneNo').value);
         formData.append('amount',          document.getElementById('amount').value);
-        formData.append('expected_total',  charges(parseFloat(document.getElementById('amount').value) || 0).total);
         formData.append('client_token',    clientToken);
         formData.append('pin',             pin);
         formData.append('_token',          "{{ csrf_token() }}");
@@ -645,7 +628,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     'Transaction ID': result.data?.transaction_id || 'N/A',
                     'New Balance':    '₦' + (result.data?.new_balance || 0).toLocaleString(),
                 };
-                if (result.data?.fee > 0)  details['Service Charge'] = money(result.data.fee);
                 if (result.data?.token)    details['Token']    = result.data.token;
                 if (result.data?.order_id) details['Order ID'] = result.data.order_id;
 
@@ -695,8 +677,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 document.querySelector('.package-text').classList.add('text-gray-400');
                 document.getElementById('networkInput').value = '';
                 document.getElementById('packageInput').value = '';
-                document.getElementById('minAmount').value    = '';
-                document.getElementById('maxAmount').value    = '';
                 document.getElementById('amountLimits').classList.add('hidden');
                 document.getElementById('meterNumber').value  = '';
                 document.getElementById('phoneNo').value      = '';

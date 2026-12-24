@@ -36,3 +36,6 @@ Schedule::command('giftcards:reconcile-withdrawals')->everyMinute()->withoutOver
 
 // Settle electricity orders that ClubKonnect had not confirmed yet
 Schedule::command('electricity:reconcile')->everyMinute()->withoutOverlapping();
+
+// Settle cable TV orders that were still pending when the customer left
+Schedule::command('cable:reconcile')->everyFiveMinutes()->withoutOverlapping();

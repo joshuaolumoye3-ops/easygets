@@ -6,6 +6,7 @@ use App\Helpers\PinHelper;
 use App\Helpers\PricingHelper;
 use App\Helpers\SmsBowerHelper;
 use App\Models\EsimCountry;
+use App\Support\PublicText;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Http\Request;
@@ -626,7 +627,7 @@ class CountryController extends Controller
                     'countries'    => collect([]),
                     'serviceCode'  => $serviceCode,
                     'exchangeRate' => $exchangeRate,
-                ])->withErrors('Unable to fetch countries from Provider 1. Please try again.');
+                ])->withErrors('Unable to load countries. Please try again.');
             }
 
             $data      = $response->json();
@@ -673,7 +674,7 @@ class CountryController extends Controller
                 'countries'    => collect([]),
                 'serviceCode'  => $serviceCode,
                 'exchangeRate' => $this->get5simExchangeRate(),
-            ])->withErrors('An error occurred: ' . $e->getMessage());
+            ])->withErrors('Unable to load this page. Please try again.');
         }
     }
 
@@ -740,7 +741,7 @@ class CountryController extends Controller
                 'serviceCode'  => $serviceCode,
                 'country'      => $country,
                 'exchangeRate' => $this->get5simExchangeRate(),
-            ])->withErrors('An error occurred: ' . $e->getMessage());
+            ])->withErrors('Unable to load this page. Please try again.');
         }
     }
 
@@ -929,7 +930,7 @@ class CountryController extends Controller
             }
 
             $this->refundPurchase($purchase, $split, 'Unknown provider');
-            return back()->withErrors('Unknown provider. Balance refunded.');
+            return back()->withErrors('This purchase could not be completed. Balance refunded.');
 
         } catch (\Illuminate\Validation\ValidationException $e) {
             return back()->withErrors($e->validator->errors()->first());
@@ -1123,19 +1124,15 @@ class CountryController extends Controller
                 // real cause isn't hidden behind a blank error string.
                 if (in_array($response->status(), [401, 403]) || trim($response->body()) === '') {
                     $this->refundPurchase($purchase, $split, '5sim auth rejected (status ' . $response->status() . ')');
-                    return back()->withErrors(
-                        'Provider 1 rejected the request (auth error, status ' . $response->status() . '). '
-                        . 'This usually means the 5sim API token is missing, invalid, or the 5sim account has '
-                        . 'insufficient balance. Please check config/services.php → services.5sim.token and the '
-                        . '5sim account balance. Your balance has been refunded.'
-                    );
+                    Log::error('5sim refused the request: check the token and account balance', ['status' => $response->status()]);
+
+                    return back()->withErrors('This server is unavailable right now. Please try another server. Your balance has been refunded.');
                 }
 
                 $this->refundPurchase($purchase, $split, '5sim purchase failed');
-                $errorMsg = is_array($responseData) && isset($responseData['message'])
-                    ? $responseData['message']
-                    : substr($response->body(), 0, 250);
-                return back()->withErrors('Failed to purchase number. ' . $errorMsg . ' Your balance has been refunded.');
+                Log::error('5sim purchase failed', ['status' => $response->status(), 'body' => substr($response->body(), 0, 250)]);
+
+                return back()->withErrors('No number is available for this selection right now. Please try another. Your balance has been refunded.');
             }
 
             $data = $responseData ?? [];
@@ -1208,8 +1205,7 @@ class CountryController extends Controller
                     'project_id' => $purchase['service'], 'country_id' => $purchase['country_id'],
                 ]);
                 $this->refundPurchase($purchase, $split, 'SMS-Bus purchase failed');
-                $errorMessage = $data['message'] ?? 'Failed to purchase number';
-                return back()->withErrors($errorMessage . '. Your balance has been refunded.');
+                return back()->withErrors('No number is available for this selection right now. Please try another. Your balance has been refunded.');
             }
 
             if (!isset($data['data']['request_id']) || !isset($data['data']['number'])) {

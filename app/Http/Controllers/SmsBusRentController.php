@@ -7,6 +7,7 @@ use App\Models\SmsBusRental;
 use App\Services\SmsBusRentPricing;
 use App\Services\SmsBusRentService;
 use App\Services\SmsBusRentRejectedException;
+use App\Support\PublicText;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -133,7 +134,7 @@ class SmsBusRentController extends Controller
                 return $rental;
             });
         } catch (RuntimeException $e) {
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            return response()->json(['success' => false, 'message' => PublicText::clean($e->getMessage())], 422);
         } catch (QueryException $e) {
             $existing = SmsBusRental::where('user_id', $user->id)
                 ->where('client_request_id', $data['client_request_id'])->first();
@@ -175,14 +176,14 @@ class SmsBusRentController extends Controller
             ]);
             if ($e instanceof SmsBusRentRejectedException) {
                 $this->refundFailedPurchase($rental);
-                return response()->json(['success' => false, 'message' => 'SMS-Bus could not issue this number. Your wallet has been refunded.'], 502);
+                return response()->json(['success' => false, 'message' => 'This number could not be issued. Your wallet has been refunded.'], 502);
             }
 
             $rental->update(['status' => 'needs_attention']);
             return response()->json([
                 'success' => false,
                 'status' => 'needs_attention',
-                'message' => 'The provider response was inconclusive. Your payment is being held safely; please contact support before retrying.',
+                'message' => 'We could not confirm this order. Your payment is being held safely; please contact support before retrying.',
                 'redirect' => route('history', ['tab' => 'rentals']),
             ], 202);
         }
@@ -280,10 +281,10 @@ class SmsBusRentController extends Controller
             } elseif ($transactionId) {
                 $rental->update(['status' => 'needs_attention']);
                 Log::warning('SMS-Bus renewal response requires reconciliation', ['rental_id' => $rental->id, 'transaction_id' => $transactionId]);
-                return response()->json(['success' => false, 'message' => 'The provider response was inconclusive. Your payment is held safely; contact support before retrying.'], 202);
+                return response()->json(['success' => false, 'message' => 'We could not confirm the request. Your payment is held safely; contact support before retrying.'], 202);
             }
             Log::warning('SMS-Bus rental renewal failed', ['rental_id' => $rental->id, 'type' => class_basename($e)]);
-            return response()->json(['success' => false, 'message' => $transactionId ? 'SMS-Bus rejected the renewal and your wallet was refunded.' : ($e instanceof RuntimeException ? $e->getMessage() : 'Renewal failed.')], $transactionId ? 502 : 422);
+            return response()->json(['success' => false, 'message' => $transactionId ? 'The renewal was not accepted and your wallet has been refunded.' : ($e instanceof RuntimeException ? $e->getMessage() : 'Renewal failed.')], $transactionId ? 502 : 422);
         }
     }
 
@@ -345,10 +346,10 @@ class SmsBusRentController extends Controller
 
             return response()->json([
                 'success' => false,
-                'code' => $receivedSms ? 'SMS_RECEIVED' : 'PROVIDER_REJECTION',
+                'code' => $receivedSms ? 'SMS_RECEIVED' : 'CANCEL_REJECTED',
                 'message' => $receivedSms
                     ? 'This number has received SMS and can no longer be cancelled.'
-                    : $e->getMessage(),
+                    : 'This number cannot be cancelled right now. Please try again shortly.',
             ], 422);
         } catch (Throwable $e) {
             SmsBusRental::whereKey($rental->id)->where('status', 'cancelling')->update(['status' => 'needs_attention']);
@@ -426,7 +427,7 @@ class SmsBusRentController extends Controller
             return response()->json([
                 'success' => false,
                 'code' => 'REFUND_NEEDS_REVIEW',
-                'message' => 'The number was cancelled by SMS-Bus, but the refund could not be completed automatically. Please contact support.',
+                'message' => 'The number was cancelled, but the refund could not be completed automatically. Please contact support.',
             ], 500);
         }
 
@@ -487,4 +488,4 @@ class SmsBusRentController extends Controller
         ], $rental->status === 'active' ? 200 : 202);
     }
 
-}
+}

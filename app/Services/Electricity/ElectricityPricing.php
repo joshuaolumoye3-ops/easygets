@@ -55,6 +55,34 @@ class ElectricityPricing
         return round($amount * $percent / 100, 2);
     }
 
+    /** What the customer pays for a given value on the meter, in whole naira. */
+    public function priceFor(float $meterAmount, float $percent): float
+    {
+        return $meterAmount + $this->fee($meterAmount, $percent);
+    }
+
+    /**
+     * Split what the customer pays into the value sent to the meter and our charge.
+     * The meter value is rounded down to whole naira, so the two always add up.
+     *
+     * @return array{meter: float, fee: float}
+     */
+    public function split(float $paid, float $percent): array
+    {
+        $meter = $percent > 0 ? floor(round($paid * 100 / (100 + $percent), 4)) : $paid;
+
+        return ['meter' => $meter, 'fee' => round($paid - $meter, 2)];
+    }
+
+    /** @return array{min: float, max: float} the limits on what the customer pays */
+    public function priceLimits(float $min, float $max, float $percent): array
+    {
+        return [
+            'min' => ceil(round($this->priceFor($min, $percent), 4)),
+            'max' => floor(round($this->priceFor($max, $percent), 4)),
+        ];
+    }
+
     public function code(string $company, string $meterType): string
     {
         return "fee:{$company}-{$meterType}";

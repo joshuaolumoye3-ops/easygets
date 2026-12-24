@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Select Country - Provider 2')
+@section('title', 'Select Country - Server 2')
 
 @section('content')
 <div class="bg-gray-50 min-h-screen font-[Inter]">
@@ -46,7 +46,7 @@
                     </div>
                     <div>
                         <p class="text-xs text-gray-600">Selected Service</p>
-                        <p class="font-bold text-gray-800">Provider 2</p>
+                        <p class="font-bold text-gray-800">Server 2</p>
                     </div>
                 </div>
                 <span id="countryCount" class="text-xs font-semibold text-green-700 bg-green-100 px-3 py-1 rounded-full">
