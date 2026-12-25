@@ -274,6 +274,21 @@ class FlutterwaveCablePurchaseService
         return $this->finalizeReservation($user, $reference, $providerStatus);
     }
 
+    /** A bill notice from Flutterwave, already checked to carry our secret hash. */
+    public function applyNotice(User $user, string $reference, string $status): void
+    {
+        $transaction = Transaction::where('reference', $reference)
+            ->where('user_id', $user->id)
+            ->where('type', 'cable')
+            ->where('channel', 'Flutterwave')
+            ->first();
+        $status = $this->statusFrom(['status' => $status]);
+
+        if ($transaction && $transaction->status === 'pending' && $status !== 'pending') {
+            $this->finalizeReservation($user, $reference, $status);
+        }
+    }
+
     private function saveProviderReference(User $user, string $reference, string $providerReference, array $providerResult): void
     {
         DB::transaction(function () use ($user, $reference, $providerReference, $providerResult) {
@@ -386,6 +401,13 @@ class FlutterwaveCablePurchaseService
 
     private function statusByMerchantReference(string $reference): string
     {
+        $direct = $this->flutterwave->billPaymentStatus($reference);
+        if ($direct['ok'] && is_array($direct['data'])
+            && (string) ($direct['data']['customer_reference'] ?? '') === $reference
+            && $this->statusFrom($direct['data']) !== 'pending') {
+            return $this->statusFrom($direct['data']);
+        }
+
         $history = $this->flutterwave->findBillPaymentsByReference($reference);
         if (! $history['ok'] || ! is_array($history['data'])) {
             return 'pending';

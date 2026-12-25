@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdminTransaction;
-use App\Services\Electricity\ClubKonnectElectricity;
+use App\Services\Electricity\FlutterwaveElectricity;
 use App\Services\Electricity\ElectricityPricing;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 
 class AdminElectricityController extends Controller
 {
-    public function index(ClubKonnectElectricity $api, ElectricityPricing $pricing)
+    public function index(FlutterwaveElectricity $api, ElectricityPricing $pricing)
     {
         $pricing->provider();
 
@@ -23,7 +23,7 @@ class AdminElectricityController extends Controller
         ]);
     }
 
-    public function save(Request $request, ClubKonnectElectricity $api, ElectricityPricing $pricing)
+    public function save(Request $request, FlutterwaveElectricity $api, ElectricityPricing $pricing)
     {
         $data = $request->validate([
             'default_percent'  => 'required|numeric|min:0|max:100',
@@ -45,12 +45,12 @@ class AdminElectricityController extends Controller
 
             foreach ($api->catalog() as $company) {
                 foreach ($company['products'] as $product) {
-                    $key = $company['code'] . '-' . $product['id'];
+                    $key = strtolower($company['code'] . '-' . $product['type']);
                     $value = $applyToAll ? null : ($data['percent'][$key] ?? null);
 
                     $pricing->save(
                         $provider,
-                        $pricing->code($company['code'], $product['id']),
+                        $pricing->code($company['code'], $product['type']),
                         $value === null ? null : (float) $value,
                         "{$company['name']} {$product['type']} service charge %"
                     );

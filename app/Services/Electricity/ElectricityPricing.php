@@ -18,22 +18,59 @@ class ElectricityPricing
 {
     public const DEFAULT_CODE = 'fee:default';
 
+    private const PROVIDER = 'flutterwave-electricity';
+    private const OLD_PROVIDER = 'clubkonnect-electricity';
+
+    /** Company and meter type numbers used before the move to Flutterwave. */
+    private const OLD_COMPANIES = [
+        '01' => 'eko', '02' => 'ikeja', '03' => 'abuja', '04' => 'kano', '05' => 'ph', '06' => 'jos',
+        '07' => 'ibadan', '08' => 'kaduna', '09' => 'enugu', '10' => 'benin', '11' => 'yola', '12' => 'aba',
+    ];
+    private const OLD_TYPES = ['01' => 'prepaid', '02' => 'postpaid'];
+
     public function provider(): ?Provider
     {
+        if ($provider = $this->existingProvider()) {
+            return $provider;
+        }
+
         $service = Service::where('slug', 'electricity')->first();
 
         return $service
             ? Provider::firstOrCreate(
-                ['api_identifier' => 'clubkonnect-electricity'],
-                ['service_id' => $service->id, 'name' => 'ClubKonnect Electricity']
+                ['api_identifier' => self::PROVIDER],
+                ['service_id' => $service->id, 'name' => 'Flutterwave Electricity']
             )
             : null;
+    }
+
+    /** The provider row, carrying over the charges saved before the switch. */
+    public function existingProvider(): ?Provider
+    {
+        if ($provider = Provider::where('api_identifier', self::PROVIDER)->first()) {
+            return $provider;
+        }
+
+        if (!$old = Provider::where('api_identifier', self::OLD_PROVIDER)->first()) {
+            return null;
+        }
+
+        foreach (Product::where('provider_id', $old->id)->where('product_code', 'like', 'fee:%')->get() as $row) {
+            if (preg_match('/^fee:(\d{2})-(\d{2})$/', $row->product_code, $m)
+                && isset(self::OLD_COMPANIES[$m[1]], self::OLD_TYPES[$m[2]])) {
+                $row->update(['product_code' => $this->code(self::OLD_COMPANIES[$m[1]], self::OLD_TYPES[$m[2]])]);
+            }
+        }
+
+        $old->forceFill(['api_identifier' => self::PROVIDER, 'name' => 'Flutterwave Electricity'])->save();
+
+        return $old;
     }
 
     /** @return Collection<string, float> percentage keyed by product code */
     public function rates(): Collection
     {
-        $provider = Provider::where('api_identifier', 'clubkonnect-electricity')->first();
+        $provider = $this->existingProvider();
 
         return $provider
             ? Product::where('provider_id', $provider->id)
@@ -85,7 +122,7 @@ class ElectricityPricing
 
     public function code(string $company, string $meterType): string
     {
-        return "fee:{$company}-{$meterType}";
+        return 'fee:' . strtolower("{$company}-{$meterType}");
     }
 
     /** A null percentage removes the override. */

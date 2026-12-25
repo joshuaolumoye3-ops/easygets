@@ -40,7 +40,7 @@ class AdminServiceController extends Controller
 
         // Fetch existing DB products for this provider
         // Electricity is priced as a percentage service charge, on its own page.
-        if ($provider->api_identifier === 'clubkonnect-electricity') {
+        if (in_array($provider->api_identifier, ['flutterwave-electricity', 'clubkonnect-electricity'], true)) {
             return redirect()->route('admin.electricity');
         }
 

@@ -3,11 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Helpers\PinHelper;
-use App\Models\Provider;
 use App\Models\Service;
 use App\Models\Transaction;
 use App\Models\Wallet;
-use App\Services\Electricity\ClubKonnectElectricity;
+use App\Services\Electricity\FlutterwaveElectricity;
 use App\Services\Electricity\ElectricityPricing;
 use App\Services\Electricity\ElectricityPurchaseService;
 use Illuminate\Http\Request;
@@ -16,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 class ElectricityController extends Controller
 {
     public function __construct(
-        private ClubKonnectElectricity $api,
+        private FlutterwaveElectricity $api,
         private ElectricityPricing $pricing,
         private ElectricityPurchaseService $purchases,
     ) {
@@ -46,39 +45,40 @@ class ElectricityController extends Controller
     public function verifyElectricityMeter(Request $request)
     {
         $data = $request->validate([
-            'electricCompany' => 'required|string|max:10',
-            'meterNo'         => ['required', 'string', 'regex:/^[A-Za-z0-9\/-]{5,30}$/'],
-            'meterType'       => 'required|string|max:10',
+            'electricCompany' => 'required|string|max:20',
+            'meterNo'         => ['required', 'string', 'regex:/^[A-Za-z0-9-]{5,30}$/'],
+            'meterType'       => 'required|string|max:40',
         ]);
 
-        $reply = $this->api->verifyMeter($data['electricCompany'], $data['meterNo'], $data['meterType']);
-        $name = trim((string) ($reply['customer_name'] ?? ''));
+        if (!$found = $this->api->find($data['electricCompany'], $data['meterType'])) {
+            return $this->fail('Please choose a valid electricity company and meter type.');
+        }
 
-        if ($name !== '' && !str_contains(strtoupper($name), 'INVALID')) {
+        $check = $this->api->verifyMeter($found['product'], $data['meterNo']);
+
+        if ($check['ok']) {
             return response()->json([
                 'status'        => true,
                 'message'       => 'Verification successful',
-                'customer_name' => $name,
+                'customer_name' => $check['name'],
                 'meter_number'  => $data['meterNo'],
             ]);
         }
 
-        $invalidMeter = $name !== '' || str_contains(strtoupper((string) ($reply['status'] ?? '')), 'METERNO');
-
         return response()->json([
             'status'  => false,
-            'message' => $invalidMeter
+            'message' => $check['invalid']
                 ? 'Invalid meter number. Please check the number, company and meter type.'
                 : 'We could not verify the meter right now. Please try again shortly.',
-        ], $invalidMeter ? 400 : 503);
+        ], $check['invalid'] ? 400 : 503);
     }
 
     public function purchase(Request $request)
     {
         $data = $request->validate([
-            'electricCompany' => 'required|string|max:10',
-            'package'         => 'required|string|max:10',
-            'meterNumber'     => ['required', 'string', 'regex:/^[A-Za-z0-9\/-]{5,30}$/'],
+            'electricCompany' => 'required|string|max:20',
+            'package'         => 'required|string|max:40',
+            'meterNumber'     => ['required', 'string', 'regex:/^[A-Za-z0-9-]{5,30}$/'],
             'phoneNo'         => ['required', 'string', 'regex:/^0\d{10}$/'],
             'amount'          => ['required', 'numeric', 'decimal:0,2'],
             'client_token'    => 'required|uuid',
@@ -93,39 +93,59 @@ class ElectricityController extends Controller
             return $this->fail($e->validator->errors()->first('pin'), 400);
         }
 
+        // A repeated submission shows the first order; it is never sent twice.
+        $existing = Transaction::where('reference', $this->purchases->reference($request->user(), $data['client_token']))->first();
+        if ($existing) {
+            return $this->result($existing);
+        }
+
         if (!$this->serviceAvailable()) {
             return $this->fail('Electricity is temporarily unavailable. Please try again shortly.', 503);
         }
 
-        $company = collect($this->api->catalog())->firstWhere('code', $data['electricCompany']);
-        $product = collect($company['products'] ?? [])->firstWhere('id', $data['package']);
-
-        if (!$product) {
+        if (!$found = $this->api->find($data['electricCompany'], $data['package'])) {
             return $this->fail('Please choose a valid electricity company and meter type.');
         }
 
+        ['company' => $company, 'product' => $product] = $found;
+
         // "amount" is what the customer pays. Our charge is inside it.
         $total = round((float) $data['amount'], 2);
-        $percent = $this->pricing->percentFor($company['code'], $product['id']);
+        $percent = $this->pricing->percentFor($company['code'], $product['type']);
         $limits = $this->pricing->priceLimits($product['min'], $product['max'], $percent);
 
         if ($total < $limits['min'] || $total > $limits['max']) {
-            return $this->fail('Amount must be between ₦' . number_format($limits['min']) . ' and ₦' . number_format($limits['max']) . '.');
+            return $this->amountError($limits);
         }
 
         ['meter' => $meterAmount, 'fee' => $fee] = $this->pricing->split($total, $percent);
 
+        // Check the meter again before taking any money.
+        $check = $this->api->verifyMeter($product, $data['meterNumber']);
+
+        if (!$check['ok']) {
+            return $check['invalid']
+                ? $this->fail('Invalid meter number. Please check the number, company and meter type.')
+                : $this->fail('We could not verify the meter right now. Please try again shortly.', 503);
+        }
+
+        if (($check['min'] > 0 && $meterAmount < $check['min']) || ($check['max'] > 0 && $meterAmount > $check['max'])) {
+            return $this->amountError($this->pricing->priceLimits(
+                $check['min'] > 0 ? $check['min'] : $product['min'],
+                $check['max'] > 0 ? $check['max'] : $product['max'],
+                $percent
+            ));
+        }
+
         $transaction = $this->purchases->purchase($request->user(), [
-            'token'           => $data['client_token'],
-            'company'         => $company['code'],
-            'company_name'    => $company['name'],
-            'meter_type'      => $product['id'],
-            'meter_type_name' => $product['type'],
-            'meter'           => $data['meterNumber'],
-            'phone'           => $data['phoneNo'],
-            'amount'          => $meterAmount,
-            'fee'             => $fee,
-            'percent'         => $percent,
+            'token'        => $data['client_token'],
+            'company_name' => $company['name'],
+            'product'      => $product,
+            'meter'        => $data['meterNumber'],
+            'phone'        => $data['phoneNo'],
+            'amount'       => $meterAmount,
+            'fee'          => $fee,
+            'percent'      => $percent,
         ]);
 
         if (!$transaction) {
@@ -135,6 +155,11 @@ class ElectricityController extends Controller
         }
 
         return $this->result($transaction);
+    }
+
+    private function amountError(array $limits)
+    {
+        return $this->fail('Amount must be between ₦' . number_format($limits['min']) . ' and ₦' . number_format($limits['max']) . '.');
     }
 
     public function purchaseStatus(string $reference)
@@ -147,35 +172,6 @@ class ElectricityController extends Controller
         return $transaction
             ? $this->result($this->purchases->reconcile($transaction))
             : $this->fail('Electricity purchase was not found.', 404);
-    }
-
-    /**
-     * ClubKonnect's callback is not signed, so nothing in it is believed. It only
-     * tells us which order to check with ClubKonnect using our own credentials.
-     */
-    public function handleCallback(Request $request)
-    {
-        $orderId = (string) ($request->input('orderid') ?? $request->input('OrderID') ?? '');
-        $requestId = (string) ($request->input('requestid') ?? $request->input('RequestID') ?? '');
-
-        if ($orderId !== '' || $requestId !== '') {
-            $transaction = Transaction::where('type', 'electricity')
-                ->where(function ($query) use ($orderId, $requestId) {
-                    if ($requestId !== '') {
-                        $query->where('reference', $requestId);
-                    }
-                    if ($orderId !== '') {
-                        $query->orWhere('request_id', $orderId);
-                    }
-                })
-                ->first();
-
-            if ($transaction) {
-                $this->purchases->reconcile($transaction);
-            }
-        }
-
-        return response()->json(['status' => 'received']);
     }
 
     public function renderSuccessPartial(Request $request)
@@ -193,20 +189,21 @@ class ElectricityController extends Controller
         ])->render();
     }
 
-    /** The catalogue as customers see it: limits include our charge, the rate itself is not sent. */
+    /** The catalogue as customers see it: limits include our charge, and nothing about the supplier is sent. */
     private function pricedPlans(): array
     {
         $rates = $this->pricing->rates();
 
-        return array_map(function (array $company) use ($rates) {
-            $company['products'] = array_map(fn (array $product) => array_merge($product, $this->pricing->priceLimits(
-                $product['min'],
-                $product['max'],
-                $this->pricing->percentFor($company['code'], $product['id'], $rates)
-            )), $company['products']);
-
-            return $company;
-        }, $this->api->catalog());
+        return array_map(fn (array $company) => [
+            'code'     => $company['code'],
+            'name'     => $company['name'],
+            'products' => array_map(fn (array $product) => ['id' => $product['id'], 'type' => $product['type']]
+                + $this->pricing->priceLimits(
+                    $product['min'],
+                    $product['max'],
+                    $this->pricing->percentFor($company['code'], $product['type'], $rates)
+                ), $company['products']),
+        ], $this->api->catalog());
     }
 
     private function serviceAvailable(): bool
@@ -215,7 +212,7 @@ class ElectricityController extends Controller
             return false;
         }
 
-        $provider = Provider::where('api_identifier', 'clubkonnect-electricity')->first();
+        $provider = $this->pricing->existingProvider();
 
         return !$provider || $provider->status !== 'inactive';
     }
@@ -227,7 +224,7 @@ class ElectricityController extends Controller
         $failed = $transaction->status === 'failed';
 
         $message = match ($transaction->status) {
-            'success' => 'Electricity purchase successful.',
+            'success' => $this->successMessage($details),
             'failed'  => 'The purchase could not be completed. Your money has been returned to your wallet.',
             default   => 'Your order is being processed. Check your transaction history for the token.',
         };
@@ -238,13 +235,20 @@ class ElectricityController extends Controller
             'message' => $message,
             'data'    => [
                 'transaction_id' => $transaction->reference,
-                'order_id'       => $transaction->request_id,
+                'order_id'       => '',
                 'token'          => $details['token'] ?? '',
                 'meter_number'   => $transaction->recipient,
                 'amount'         => (float) $transaction->amount,
                 'new_balance'    => $balance,
             ],
         ], $failed ? 400 : 200);
+    }
+
+    private function successMessage(array $details): string
+    {
+        return ($details['meter_type'] ?? '') === 'Prepaid' && empty($details['token'])
+            ? 'Electricity purchase successful. Your token will appear in your transaction history shortly.'
+            : 'Electricity purchase successful.';
     }
 
     private function fail(string $message, int $status = 400)

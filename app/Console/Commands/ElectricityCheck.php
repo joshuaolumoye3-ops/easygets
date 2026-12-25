@@ -2,39 +2,68 @@
 
 namespace App\Console\Commands;
 
-use App\Services\Electricity\ClubKonnectElectricity;
+use App\Services\Electricity\FlutterwaveElectricity;
+use App\Services\Flutterwave\FlutterwaveClient;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Cache;
 
 class ElectricityCheck extends Command
 {
-    protected $signature = 'electricity:check {--company= : e.g. 02} {--meter=} {--type=01}';
+    protected $signature = 'electricity:check
+        {--company= : e.g. ikeja} {--meter=} {--type=prepaid}
+        {--order= : Show what Flutterwave says about an ELEC_ reference}';
 
-    protected $description = 'Show what ClubKonnect answers from this server. Buys nothing.';
+    protected $description = 'Show what Flutterwave answers for electricity. Buys nothing.';
 
-    public function handle(ClubKonnectElectricity $api): int
+    public function handle(FlutterwaveElectricity $api, FlutterwaveClient $client): int
     {
-        $this->line('Credentials: ' . ($api->configured() ? 'set' : 'MISSING (CLUBKONNECT_USERID / CLUBKONNECT_APIKEY)'));
-        $this->line('Callback URL: ' . route('electricity.callback'));
+        $this->line('Flutterwave key: ' . ($api->configured() ? 'set' : 'MISSING (FLW_SECRET_KEY)'));
 
-        $companies = $api->fetchCatalog();
-        $this->line('Company list: ' . ($companies ? count($companies) . ' companies' : 'FAILED (see storage/logs/laravel.log)'));
+        $balance = $client->balance();
+        $this->line($balance['ok']
+            ? 'Flutterwave NGN balance: ' . number_format($balance['available'], 2)
+            : 'Flutterwave balance check refused: ' . $balance['message']);
 
-        if ($companies) {
-            Cache::forget('electricity:catalog');
-            Cache::forget('electricity:catalog:failed');
+        $catalog = $api->fetchCatalog();
+
+        if ($catalog['billers']) {
+            $this->table(['Utility biller', 'Code', 'Shown to customers as'], array_map(
+                fn ($b) => [$b['name'], $b['code'], $b['company'] ?? '(not shown)'],
+                $catalog['billers']
+            ));
         }
 
-        // A status check for an order that does not exist shows whether the account is accepted.
-        $reply = $api->query(null, 'ELEC_CHECK_' . time());
-        $this->line('Account reply: ' . ($reply ? json_encode($reply) : 'none'));
+        if (!$catalog['companies']) {
+            $this->error('Electricity companies did not load: ' . $catalog['message']);
 
-        if ($this->option('meter')) {
-            $this->line('Meter reply: ' . json_encode($api->verifyMeter(
-                (string) $this->option('company'), (string) $this->option('meter'), (string) $this->option('type')
-            )));
+            return self::FAILURE;
         }
 
-        return $companies ? self::SUCCESS : self::FAILURE;
+        $rows = [];
+        foreach ($catalog['companies'] as $company) {
+            foreach ($company['products'] as $product) {
+                $rows[] = [$company['code'], $product['type'], $product['id'], number_format($product['provider_fee'], 2)];
+            }
+        }
+        $this->table(['--company', 'Meter type', 'Item', 'Supplier fee'], $rows);
+
+        if ($meter = $this->option('meter')) {
+            $company = collect($catalog['companies'])->firstWhere('code', $this->option('company'));
+            $product = collect($company['products'] ?? [])
+                ->first(fn ($p) => strcasecmp($p['type'], (string) $this->option('type')) === 0);
+
+            if (!$product) {
+                $this->error('Use --company= and --type= from the table above.');
+
+                return self::FAILURE;
+            }
+
+            $this->line('Meter reply: ' . json_encode($client->validateBillCustomer($product['item_code'], $meter, $product['biller_code'])));
+        }
+
+        if ($reference = $this->option('order')) {
+            $this->line('Status reply: ' . json_encode($client->billPaymentStatus($reference)));
+        }
+
+        return self::SUCCESS;
     }
 }

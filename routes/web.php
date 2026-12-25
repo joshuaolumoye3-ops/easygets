@@ -135,11 +135,6 @@ Route::post('/webhook/prestmit', [GiftcardWebhookController::class, 'handle'])
     ->name('prestmit.webhook')
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
 
-Route::match(['get', 'post'], '/clubkonnect/electricity/callback', [ElectricityController::class, 'handleCallback'])
-    ->middleware('throttle:120,1')
-    ->name('electricity.callback')
-    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
-
 
 Route::middleware('auth')->group(function () {
 //     Route::post('/virtual-account/create', [VirtualAccountController::class, 'createAccount'])

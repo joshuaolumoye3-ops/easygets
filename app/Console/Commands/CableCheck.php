@@ -48,6 +48,7 @@ class CableCheck extends Command
         }
 
         if ($reference = $this->option('order')) {
+            $this->line(json_encode($client->billPaymentStatus($reference), JSON_PRETTY_PRINT));
             $this->line(json_encode($client->findBillPaymentsByReference($reference), JSON_PRETTY_PRINT));
         }
 

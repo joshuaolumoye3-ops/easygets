@@ -36,20 +36,25 @@
                             <th style="padding:12px 16px;">Company</th>
                             <th style="padding:12px 16px;">Meter type</th>
                             <th style="padding:12px 16px;">Limits</th>
+                            <th style="padding:12px 16px;">Flutterwave fee</th>
                             <th style="padding:12px 16px;">Charge (%)</th>
                         </tr>
                     </thead>
                     <tbody>
+                        @if (empty($companies))
+                            <tr><td colspan="5" style="padding:16px; color:#fca5a5;">Companies did not load from Flutterwave. Run electricity:check on the server.</td></tr>
+                        @endif
                         @foreach ($companies as $company)
                             @foreach ($company['products'] as $product)
-                                @php $key = $company['code'] . '-' . $product['id']; @endphp
+                                @php $key = strtolower($company['code'] . '-' . $product['type']); @endphp
                                 <tr style="border-top:1px solid rgba(255,255,255,0.06);">
                                     <td style="padding:10px 16px;">{{ $company['name'] }}</td>
                                     <td style="padding:10px 16px;">{{ $product['type'] }}</td>
                                     <td style="padding:10px 16px; color:#9ca3af;">₦{{ number_format($product['min']) }} – ₦{{ number_format($product['max']) }}</td>
+                                    <td style="padding:10px 16px; color:#9ca3af;">₦{{ number_format($product['provider_fee'] ?? 0, 2) }}</td>
                                     <td style="padding:10px 16px;">
                                         <input type="number" step="0.01" min="0" max="100" name="percent[{{ $key }}]"
-                                            value="{{ old('percent.' . $key, $rates[$pricing->code($company['code'], $product['id'])] ?? '') }}"
+                                            value="{{ old('percent.' . $key, $rates[$pricing->code($company['code'], $product['type'])] ?? '') }}"
                                             placeholder="Default"
                                             style="width:110px; padding:7px; border-radius:6px; border:none; color:#111;">
                                     </td>

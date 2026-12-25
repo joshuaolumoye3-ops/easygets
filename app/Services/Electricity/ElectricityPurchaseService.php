@@ -10,35 +10,33 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
- * Electricity purchase life cycle: debit, call ClubKonnect, then settle.
+ * Electricity purchase life cycle: debit, pay through Flutterwave, then settle.
  *
- * The rule throughout: money is returned only when ClubKonnect clearly says the
+ * The rule throughout: money is returned only when Flutterwave clearly says the
  * order was not fulfilled. Anything unclear stays pending and is checked again.
  */
 class ElectricityPurchaseService
 {
     public const PREFIX = 'ELEC_';
+    public const CHANNEL = 'Flutterwave';
 
-    private const COMPLETED = ['ORDER_COMPLETED', 'SUCCESS', 'SUCCESSFUL'];
-    private const CANCELLED = ['ORDER_CANCELLED', 'ORDER_CANCELED', 'ORDER_FAILED'];
-
-    public function __construct(private ClubKonnectElectricity $api)
+    public function __construct(private FlutterwaveElectricity $api)
     {
     }
 
     /**
-     * @param array{token:string,company:string,company_name:string,meter_type:string,
-     *              meter_type_name:string,meter:string,phone:string,amount:float,
-     *              fee:float,percent:float} $order
+     * @param array{token:string,company_name:string,product:array,meter:string,phone:string,
+     *              amount:float,fee:float,percent:float} $order
      * @return Transaction|null null when the wallet cannot cover the total
      */
     public function purchase(User $user, array $order): ?Transaction
     {
-        $reference = self::PREFIX . $user->id . '_' . substr(hash('sha256', $user->id . '|' . $order['token']), 0, 16);
+        $reference = $this->reference($user, $order['token']);
         $total = round($order['amount'] + $order['fee'], 2);
+        $product = $order['product'];
         $isNew = false;
 
-        $transaction = DB::transaction(function () use ($user, $order, $reference, $total, &$isNew) {
+        $transaction = DB::transaction(function () use ($user, $order, $product, $reference, $total, &$isNew) {
             // The wallet lock also serialises repeat submissions from this user.
             $wallet = Wallet::where('user_id', $user->id)->lockForUpdate()->first();
 
@@ -57,7 +55,7 @@ class ElectricityPurchaseService
                 'reference'     => $reference,
                 'user_id'       => $user->id,
                 'type'          => 'electricity',
-                'channel'       => 'ClubKonnect',
+                'channel'       => self::CHANNEL,
                 'provider'      => $order['company_name'],
                 'phone'         => $order['phone'],
                 'recipient'     => $order['meter'],
@@ -65,13 +63,14 @@ class ElectricityPurchaseService
                 'status'        => 'pending',
                 'balance_after' => $wallet->balance,
                 'service_name'  => 'Electricity',
-                'description'   => "{$order['company_name']} {$order['meter_type_name']} meter {$order['meter']}",
+                'description'   => "{$order['company_name']} {$product['type']} meter {$order['meter']}",
                 'response'      => [
                     'meter_amount' => $order['amount'],
                     'fee'          => $order['fee'],
                     'fee_percent'  => $order['percent'],
-                    'company'      => $order['company'],
-                    'meter_type'   => $order['meter_type'],
+                    'meter_type'   => $product['type'],
+                    'biller_code'  => $product['biller_code'],
+                    'item_code'    => $product['item_code'],
                 ],
             ]);
         }, 3);
@@ -80,29 +79,83 @@ class ElectricityPurchaseService
             return $transaction;
         }
 
-        $reply = $this->api->buy(
-            $order['company'], $order['meter_type'], $order['meter'],
-            $order['amount'], $order['phone'], $reference
-        );
+        $reply = $this->api->pay($product, $order['meter'], $order['amount'], $reference);
+        $data = is_array($reply['data']) ? $reply['data'] : [];
+        $txRef = (string) ($data['tx_ref'] ?? '');
 
-        return $this->settle($transaction->id, $this->outcomeOfPurchase($reply), $reply);
+        if (!$reply['ok']) {
+            Log::error('Electricity payment not accepted', [
+                'reference' => $reference, 'http' => $reply['http'], 'message' => $reply['message'],
+            ]);
+
+            return $this->settle($transaction->id, $reply['ambiguous'] ? 'pending' : 'failed');
+        }
+
+        // Accepted is not delivered: only a token in this reply proves delivery.
+        $token = FlutterwaveElectricity::token($data);
+        $this->settle($transaction->id, $token !== '' ? 'successful' : 'pending', $token, $txRef);
+
+        return $this->reconcile($transaction->fresh());
     }
 
-    /** Ask ClubKonnect what happened to a pending order and apply the answer. */
+    public function reference(User $user, string $clientToken): string
+    {
+        return self::PREFIX . $user->id . '_' . substr(hash('sha256', $user->id . '|' . $clientToken), 0, 16);
+    }
+
+    /** Ask Flutterwave about a pending order, or about a prepaid order still waiting for its token. */
     public function reconcile(Transaction $transaction): Transaction
     {
-        if ($transaction->status !== 'pending' || !$this->canSettle($transaction)) {
+        if ($transaction->channel !== self::CHANNEL || !$this->needsCheck($transaction)) {
             return $transaction;
         }
 
-        $reply = $this->api->query($transaction->request_id, $transaction->reference);
+        $answer = $this->api->status($transaction->reference, (string) ($this->details($transaction)['flw_tx_ref'] ?? ''));
 
-        return $this->settle($transaction->id, $this->outcomeOfQuery($reply), $reply);
+        return $this->settle($transaction->id, $answer['state'], $answer['token']);
+    }
+
+    public function needsCheck(Transaction $transaction): bool
+    {
+        if ($transaction->status === 'pending') {
+            return true;
+        }
+
+        $details = $this->details($transaction);
+
+        return $transaction->status === 'success'
+            && ($details['meter_type'] ?? '') === 'Prepaid'
+            && empty($details['token']);
+    }
+
+    /** A bill notice from Flutterwave, already checked to carry our secret hash. */
+    public function applyNotice(Transaction $transaction, string $status, string $txRef): Transaction
+    {
+        if ($transaction->channel !== self::CHANNEL) {
+            return $transaction;
+        }
+
+        $known = (string) ($this->details($transaction)['flw_tx_ref'] ?? '');
+        $state = FlutterwaveElectricity::state($status);
+        $answer = $this->api->status($transaction->reference, $known ?: $txRef);
+
+        // A delivered order is never refunded, whatever a later notice says.
+        if ($state === 'failed' && $answer['state'] === 'successful') {
+            Log::critical('Electricity: failure notice for an order Flutterwave shows as delivered', ['reference' => $transaction->reference]);
+
+            return $this->settle($transaction->id, 'successful', $answer['token'], $txRef);
+        }
+
+        if ($state === 'failed' && $transaction->status === 'success') {
+            Log::critical('Electricity: failure notice for a completed order, check it on Flutterwave', ['reference' => $transaction->reference]);
+        }
+
+        return $this->settle($transaction->id, $state === 'pending' ? $answer['state'] : $state, $answer['token'], $txRef);
     }
 
     /**
-     * Older pending rows are settled only if the wallet was really debited for
-     * them, which the old code did only for orders ClubKonnect accepted.
+     * Older pending rows can be settled by hand only if the wallet was really
+     * debited, which the earliest code did only for accepted orders.
      */
     public function canSettle(Transaction $transaction): bool
     {
@@ -111,15 +164,22 @@ class ElectricityPurchaseService
         }
 
         $reply = $this->details($transaction);
+        $status = strtoupper((string) ($reply['orderstatus'] ?? $reply['status'] ?? ''));
 
-        return in_array($this->status($reply), ['ORDER_RECEIVED', 'ORDER_COMPLETED', 'SUCCESS'], true)
-            || in_array($this->code($reply), ['100', '200'], true);
+        return in_array($status, ['ORDER_RECEIVED', 'ORDER_COMPLETED', 'SUCCESS'], true)
+            || in_array((string) ($reply['statuscode'] ?? ''), ['100', '200'], true);
     }
 
     /** Return the money for a pending order. Only for orders confirmed as not delivered. */
     public function refund(int $transactionId): Transaction
     {
-        return $this->settle($transactionId, 'failed', []);
+        return $this->settle($transactionId, 'failed');
+    }
+
+    /** Close a pending order confirmed as delivered on the supplier's dashboard. */
+    public function complete(int $transactionId, string $token = ''): Transaction
+    {
+        return $this->settle($transactionId, 'successful', $token);
     }
 
     public function details(Transaction $transaction): array
@@ -134,52 +194,28 @@ class ElectricityPurchaseService
         return is_array($data) ? $data : [];
     }
 
-    private function settle(int $transactionId, string $outcome, array $reply): Transaction
+    private function settle(int $transactionId, string $state, string $token = '', string $txRef = ''): Transaction
     {
-        return DB::transaction(function () use ($transactionId, $outcome, $reply) {
+        return DB::transaction(function () use ($transactionId, $state, $token, $txRef) {
             $transaction = Transaction::whereKey($transactionId)->lockForUpdate()->firstOrFail();
+            $details = $this->details($transaction);
 
-            if ($transaction->status !== 'pending') {
+            if ($transaction->status === 'failed') {
                 return $transaction;
             }
 
-            $details = $this->details($transaction);
-            $orderId = (string) ($reply['orderid'] ?? $reply['OrderID'] ?? '');
-            $token = (string) ($reply['metertoken'] ?? $reply['token'] ?? '');
-
-            if ($orderId !== '') {
-                $transaction->request_id = $orderId;
+            if ($txRef !== '' && empty($details['flw_tx_ref'])) {
+                $details['flw_tx_ref'] = $txRef;
             }
             if ($token !== '') {
                 $details['token'] = $token;
             }
-            if ($reply !== []) {
-                $details['provider_status'] = $this->status($reply);
-                $details['provider_status_code'] = $this->code($reply);
-            }
 
-            if ($outcome === 'success') {
-                $transaction->status = 'success';
-            } elseif ($outcome === 'failed') {
-                $wallet = Wallet::where('user_id', $transaction->user_id)->lockForUpdate()->first();
-
-                if (!$wallet) {
-                    Log::error('Electricity refund waiting: wallet not found', ['reference' => $transaction->reference]);
-                } else {
-                    $wallet->increment('balance', $transaction->amount);
-                    $transaction->status = 'failed';
-
-                    Transaction::create([
-                        'reference'     => 'REF_' . strtoupper(Str::random(12)),
-                        'user_id'       => $transaction->user_id,
-                        'type'          => 'credit',
-                        'channel'       => 'Refund',
-                        'provider'      => $transaction->provider,
-                        'amount'        => $transaction->amount,
-                        'status'        => 'success',
-                        'balance_after' => $wallet->balance,
-                        'description'   => 'Electricity refund for ' . $transaction->reference,
-                    ]);
+            if ($transaction->status === 'pending') {
+                if ($state === 'successful') {
+                    $transaction->status = 'success';
+                } elseif ($state === 'failed') {
+                    $this->returnMoney($transaction);
                 }
             }
 
@@ -190,39 +226,29 @@ class ElectricityPurchaseService
         }, 3);
     }
 
-    /** A direct reply to a purchase: a named rejection means nothing was ordered. */
-    private function outcomeOfPurchase(array $reply): string
+    private function returnMoney(Transaction $transaction): void
     {
-        if (preg_match('/^(INVALID_|MISSING_)|NOT_AVAILABLE|INSUFFICIENT|MINIM|MAXIM/', $this->status($reply))) {
-            return 'failed';
+        $wallet = Wallet::where('user_id', $transaction->user_id)->lockForUpdate()->first();
+
+        if (!$wallet) {
+            Log::error('Electricity refund waiting: wallet not found', ['reference' => $transaction->reference]);
+
+            return;
         }
 
-        return $this->outcomeOfQuery($reply);
-    }
+        $wallet->increment('balance', $transaction->amount);
+        $transaction->status = 'failed';
 
-    /** A status check: an error here is about the check, never about the order. */
-    private function outcomeOfQuery(array $reply): string
-    {
-        $status = $this->status($reply);
-
-        if (in_array($status, self::CANCELLED, true)) {
-            return 'failed';
-        }
-
-        if (in_array($status, self::COMPLETED, true) || ($status === '' && $this->code($reply) === '200')) {
-            return 'success';
-        }
-
-        return 'pending';
-    }
-
-    private function status(array $reply): string
-    {
-        return strtoupper(trim((string) ($reply['orderstatus'] ?? $reply['status'] ?? $reply['Status'] ?? '')));
-    }
-
-    private function code(array $reply): string
-    {
-        return (string) ($reply['statuscode'] ?? $reply['StatusCode'] ?? '');
+        Transaction::create([
+            'reference'     => 'REF_' . strtoupper(Str::random(12)),
+            'user_id'       => $transaction->user_id,
+            'type'          => 'credit',
+            'channel'       => 'Refund',
+            'provider'      => $transaction->provider,
+            'amount'        => $transaction->amount,
+            'status'        => 'success',
+            'balance_after' => $wallet->balance,
+            'description'   => 'Electricity refund for ' . $transaction->reference,
+        ]);
     }
 }

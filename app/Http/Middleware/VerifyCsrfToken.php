@@ -16,7 +16,5 @@ class VerifyCsrfToken extends Middleware
         'app/flutterwave/webhook',
         'flutterwave/webhook',
         'webhook/flutterwave',
-        // Unsigned notice only; the order is re-checked with ClubKonnect.
-        'app/clubkonnect/electricity/callback',
     ];
 }
