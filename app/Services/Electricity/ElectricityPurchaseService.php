@@ -83,12 +83,18 @@ class ElectricityPurchaseService
         $data = is_array($reply['data']) ? $reply['data'] : [];
         $txRef = (string) ($data['tx_ref'] ?? '');
 
-        if (!$reply['ok']) {
+        if (!$reply['ok'] && !$reply['ambiguous'] && !($reply['pending'] ?? false)) {
             Log::error('Electricity payment not accepted', [
                 'reference' => $reference, 'http' => $reply['http'], 'message' => $reply['message'],
             ]);
 
-            return $this->settle($transaction->id, $reply['ambiguous'] ? 'pending' : 'failed');
+            return $this->settle($transaction->id, 'failed');
+        }
+
+        if (!$reply['ok']) {
+            Log::info('Electricity payment waiting for Flutterwave', [
+                'reference' => $reference, 'http' => $reply['http'], 'message' => $reply['message'], 'tx_ref' => $txRef,
+            ]);
         }
 
         // Accepted is not delivered: only a token in this reply proves delivery.
@@ -129,10 +135,14 @@ class ElectricityPurchaseService
     }
 
     /** A bill notice from Flutterwave, already checked to carry our secret hash. */
-    public function applyNotice(Transaction $transaction, string $status, string $txRef): Transaction
+    public function applyNotice(Transaction $transaction, string $status, string $txRef, string $token = ''): Transaction
     {
         if ($transaction->channel !== self::CHANNEL) {
             return $transaction;
+        }
+
+        if ($transaction->status === 'failed' && FlutterwaveElectricity::state($status) === 'successful') {
+            Log::critical('Electricity: Flutterwave delivered an order that was already refunded', ['reference' => $transaction->reference]);
         }
 
         $known = (string) ($this->details($transaction)['flw_tx_ref'] ?? '');
@@ -150,7 +160,7 @@ class ElectricityPurchaseService
             Log::critical('Electricity: failure notice for a completed order, check it on Flutterwave', ['reference' => $transaction->reference]);
         }
 
-        return $this->settle($transaction->id, $state === 'pending' ? $answer['state'] : $state, $answer['token'], $txRef);
+        return $this->settle($transaction->id, $state === 'pending' ? $answer['state'] : $state, $answer['token'] ?: $token, $txRef);
     }
 
     /**

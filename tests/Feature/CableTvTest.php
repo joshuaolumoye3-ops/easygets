@@ -116,7 +116,9 @@ class CableTvTest extends TestCase
             return match (true) {
                 str_contains($url, 'top-bill-categories') => $ok([['code' => 'CABLEBILLS']]),
                 str_contains($url, '/CABLEBILLS/billers') => $ok([['name' => 'DSTV', 'biller_code' => 'BIL119']]),
-                str_contains($url, '/BIL119/items/CB141/payment') => $ok(['tx_ref' => 'FLW123']),
+                str_contains($url, '/BIL119/items/CB141/payment') => $this->payReply
+                    ? Http::response($this->payReply)
+                    : $ok(['tx_ref' => 'FLW123']),
                 str_contains($url, '/BIL119/items') => $ok([['item_code' => 'CB141', 'name' => 'DSTV Payment', 'short_name' => 'DSTV', 'biller_name' => 'DStv Padi', 'amount' => $this->cost]]),
                 str_contains($url, '/validate') => str_contains($url, 'code=BIL119')
                     ? $ok(['response_code' => '00', 'name' => 'BALOGUN SUNDAY'])
@@ -227,5 +229,19 @@ class CableTvTest extends TestCase
         $this->withHeaders(['verif-hash' => 'hash'])->postJson('/app/webhook/flutterwave', $event)->assertOk();
 
         $this->assertSame(10000.0, (float) Wallet::where('user_id', $user->id)->value('balance'));
+    }
+
+    private ?array $payReply = null;
+
+    public function test_a_pending_reply_keeps_the_money_held(): void
+    {
+        $this->payReply = ['status' => 'pending', 'message' => 'Bill payment is Pending', 'data' => ['tx_ref' => 'FLW123']];
+        $user = $this->user();
+        $this->open($user);
+
+        $this->buy($user)->assertStatus(202);
+
+        $this->assertSame('pending', Transaction::first()->status);
+        $this->assertSame(6000.0, (float) Wallet::where('user_id', $user->id)->value('balance'));
     }
 }

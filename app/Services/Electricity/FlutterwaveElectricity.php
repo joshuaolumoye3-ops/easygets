@@ -194,17 +194,34 @@ class FlutterwaveElectricity
                 continue;
             }
 
-            $state = self::state((string) ($data['status'] ?? ''));
-            $token = self::token($data);
+            return $this->read($data);
+        }
 
-            if ($state === 'pending' && $token !== '') {
-                $state = 'successful';
+        // Fallback: look for the order in the bill history.
+        $history = $this->client->findBillPaymentsByReference($reference);
+        $rows = $history['ok'] && is_array($history['data']) ? $history['data'] : [];
+        $rows = is_array($rows['transactions'] ?? null) ? $rows['transactions'] : $rows;
+
+        foreach (array_is_list($rows) ? $rows : [$rows] as $row) {
+            if (is_array($row) && $this->belongsTo($row, $reference, $txRef)) {
+                return $this->read($row);
             }
-
-            return ['state' => $state, 'token' => $state === 'successful' ? $token : ''];
         }
 
         return ['state' => 'pending', 'token' => ''];
+    }
+
+    /** @return array{state:string, token:string} */
+    private function read(array $data): array
+    {
+        $state = self::state((string) ($data['status'] ?? ''));
+        $token = self::token($data);
+
+        if ($state === 'pending' && $token !== '') {
+            $state = 'successful';
+        }
+
+        return ['state' => $state, 'token' => $state === 'successful' ? $token : ''];
     }
 
     public static function state(string $status): string

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Electricity\ElectricityPurchaseService;
+use App\Services\Electricity\FlutterwaveElectricity;
 use App\Services\FlutterwaveCablePurchaseService;
 use App\Services\Payments\FlutterwaveInflowProcessor;
 use App\Services\Payments\FlutterwavePayoutService;
@@ -115,6 +116,11 @@ class FlutterwaveEventController extends Controller
             return response('Ignored', 200);
         }
 
+        // Field names only, so no meter token or customer detail reaches the log.
+        Log::info('Flutterwave bill notice', [
+            'reference' => $reference, 'status' => (string) ($data['status'] ?? ''), 'fields' => array_keys($data),
+        ]);
+
         try {
             $transaction = Transaction::where('reference', $reference)->first();
 
@@ -124,7 +130,8 @@ class FlutterwaveEventController extends Controller
 
             if ($match[1] === 'ELEC') {
                 app(ElectricityPurchaseService::class)->applyNotice(
-                    $transaction, (string) ($data['status'] ?? ''), (string) ($data['tx_ref'] ?? '')
+                    $transaction, (string) ($data['status'] ?? ''), (string) ($data['tx_ref'] ?? ''),
+                    FlutterwaveElectricity::token($data)
                 );
             } elseif ($user = User::find($transaction->user_id)) {
                 app(FlutterwaveCablePurchaseService::class)->applyNotice($user, $reference, (string) ($data['status'] ?? ''));

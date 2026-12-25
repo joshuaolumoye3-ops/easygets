@@ -62,6 +62,19 @@ class ElectricityCheck extends Command
 
         if ($reference = $this->option('order')) {
             $this->line('Status reply: ' . json_encode($client->billPaymentStatus($reference)));
+            $this->line('Status reply (not verbose): ' . json_encode($client->billPaymentStatus($reference, false)));
+
+            // The history can hold other customers' orders, so show only this one.
+            $history = $client->findBillPaymentsByReference($reference);
+            $data = is_array($history['data']) ? $history['data'] : [];
+            $rows = is_array($data['transactions'] ?? null) ? $data['transactions'] : $data;
+            $match = collect($rows)->first(fn ($r) => is_array($r)
+                && in_array($reference, [$r['customer_reference'] ?? null, $r['reference'] ?? null, $r['tx_ref'] ?? null], true));
+
+            $this->line('History reply: ' . json_encode([
+                'ok' => $history['ok'], 'http' => $history['http'], 'message' => $history['message'],
+                'fields' => array_keys($data), 'rows' => count($rows), 'this_order' => $match,
+            ]));
         }
 
         return self::SUCCESS;

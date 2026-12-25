@@ -425,4 +425,19 @@ class ElectricityTest extends TestCase
         $this->assertSame(3.0, $pricing->percentFor('ikeja', 'Prepaid'));
         $this->assertSame(1.5, $pricing->percentFor('ikeja', 'Postpaid'));
     }
+
+    public function test_a_pending_reply_from_flutterwave_is_not_refunded(): void
+    {
+        $user = $this->user();
+        $this->payStatus = [200, ['status' => 'pending', 'message' => 'Bill payment is Pending', 'data' => ['tx_ref' => 'CF-1']]];
+
+        $this->buy($user)->assertOk()->assertJson(['state' => 'pending']);
+
+        $this->assertSame(5000.0, $this->balance($user));
+        $this->assertSame('CF-1', $this->order()->response['flw_tx_ref']);
+        $this->assertSame(0, Transaction::where('channel', 'Refund')->count());
+
+        $this->notice($this->order(), 'success')->assertOk();
+        $this->assertSame('success', $this->order()->status);
+    }
 }

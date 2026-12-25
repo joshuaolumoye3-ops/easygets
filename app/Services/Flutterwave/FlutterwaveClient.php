@@ -117,13 +117,19 @@ class FlutterwaveClient
             $payload['type'] = trim($type);
         }
 
-        return $this->request(
+        $result = $this->request(
             'POST',
             '/billers/' . $this->billCode($billerCode) . '/items/' . $this->billCode($itemCode) . '/payment',
             $payload,
             mutating: true,
             timeout: 30
         );
+
+        // "Bill payment is Pending" arrives without status "success", but the order WAS taken.
+        $result['pending'] = !$result['ok'] && $result['http'] >= 200 && $result['http'] < 300
+            && preg_match('/\bpending\b/i', $result['message']) === 1;
+
+        return $result;
     }
 
     public function billPaymentStatus(string $txRef, bool $verbose = true): array

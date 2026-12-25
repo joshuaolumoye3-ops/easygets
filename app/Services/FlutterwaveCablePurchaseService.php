@@ -193,7 +193,9 @@ class FlutterwaveCablePurchaseService
                 'NG'
             );
 
-            if (! $providerResult['ok']) {
+            $accepted = $providerResult['ambiguous'] || ($providerResult['pending'] ?? false);
+
+            if (! $providerResult['ok'] && ! $accepted) {
                 Log::error('Cable payment not accepted', [
                     'reference' => $reference,
                     'http' => $providerResult['http'],
@@ -207,7 +209,7 @@ class FlutterwaveCablePurchaseService
 
             $providerStatus = $providerResult['ok']
                 ? $this->statusByMerchantReference($reference)
-                : ($providerResult['ambiguous'] ? 'pending' : 'failed');
+                : ($accepted ? 'pending' : 'failed');
 
             if ($providerStatus === 'pending' && $providerReference !== '') {
                 $statusResult = $this->flutterwave->billPaymentStatus($providerReference);
