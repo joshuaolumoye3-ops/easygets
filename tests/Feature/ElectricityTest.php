@@ -152,6 +152,11 @@ class ElectricityTest extends TestCase
             return Http::response($this->payStatus[1] ?: $this->pay, $this->payStatus[0]);
         }
         if (preg_match('~/bills/(ELEC_[^/]+|CF-1)$~', $path, $m)) {
+            // Like the real API: only a finished order comes back as status "success".
+            if ($this->statusData && in_array($this->statusData['status'] ?? '', ['pending', 'failed'], true)) {
+                return Http::response(['status' => $this->statusData['status'], 'data' => $this->statusData + ['tx_ref' => 'CF-1']]);
+            }
+
             return $this->statusData
                 ? $ok($this->statusData + ['tx_ref' => 'CF-1'])
                 : Http::response(['status' => 'error', 'message' => 'Not found'], 404);
@@ -439,5 +444,22 @@ class ElectricityTest extends TestCase
 
         $this->notice($this->order(), 'success')->assertOk();
         $this->assertSame('success', $this->order()->status);
+    }
+
+    public function test_the_status_reply_settles_pending_and_failed_orders(): void
+    {
+        $user = $this->user();
+        $this->buy($user);
+
+        $this->statusData = ['status' => 'pending', 'extra' => null];
+        $this->travel(2)->minutes();
+        $this->artisan('electricity:reconcile');
+        $this->assertSame('pending', $this->order()->status);
+        $this->assertSame(5000.0, $this->balance($user));
+
+        $this->statusData = ['status' => 'failed'];
+        $this->artisan('electricity:reconcile');
+        $this->assertSame('failed', $this->order()->status);
+        $this->assertSame(10000.0, $this->balance($user));
     }
 }

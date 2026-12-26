@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Transaction;
 use App\Services\Electricity\ElectricityPurchaseService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class ElectricityReconcile extends Command
@@ -74,7 +75,8 @@ class ElectricityReconcile extends Command
             if ($purchases->needsCheck($result)) {
                 $result->touch();
 
-                if ($result->created_at->lt(now()->subHours(2))) {
+                // Once an hour per order, not on every run.
+                if ($result->created_at->lt(now()->subHours(2)) && Cache::add('electricity:stuck:' . $result->id, true, now()->addHour())) {
                     Log::warning('Electricity order unresolved for over 2 hours', ['reference' => $order->reference]);
                 }
             }

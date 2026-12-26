@@ -190,7 +190,8 @@ class FlutterwaveElectricity
             $reply = $this->client->billPaymentStatus($lookup);
             $data = $reply['data'] ?? null;
 
-            if (!$reply['ok'] || !is_array($data) || !$this->belongsTo($data, $reference, $txRef)) {
+            // Pending and failed orders come back without status "success", so judge the data itself.
+            if (!is_array($data) || !$this->belongsTo($data, $reference, $txRef)) {
                 continue;
             }
 
