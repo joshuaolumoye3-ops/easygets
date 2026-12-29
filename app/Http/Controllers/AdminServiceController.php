@@ -799,7 +799,7 @@ class AdminServiceController extends Controller
 
         return Provider::firstOrCreate(
             ['code' => 'logs'],
-            ['name' => 'Logs Service', 'service_id' => $service->id, 'api_identifier' => 'logs']
+            ['name' => 'Logs Service', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
         );
     }
 
@@ -807,7 +807,7 @@ class AdminServiceController extends Controller
     {
         $provider = $this->getLogsProvider();
         $products = $provider->products()->orderByDesc('created_at')->get();
-        return view('admin.logs', compact('products'));
+        return view('admin.logs', compact('products', 'provider'));
     }
 
     public function createLogProduct(Request $request)
@@ -896,6 +896,9 @@ class AdminServiceController extends Controller
 
         if ($productId) {
             $product = Product::findOrFail($productId);
+            if (str_starts_with((string) $product->product_code, 'gramlsocial-')) {
+                return redirect()->back()->with('error', 'Connected catalog details are managed by the provider. Use the service markup control to change its customer price.');
+            }
             $product->update($sharedData);
             return redirect()->back()->with('success', 'Logs product updated successfully.');
         }
@@ -961,6 +964,7 @@ class AdminServiceController extends Controller
     public function logsOrders()
     {
         $transactions = Transaction::where('type', 'logs')
+            ->with('user')
             ->latest()
             ->paginate(15);
         return view('admin.logs-orders', compact('transactions'));
@@ -975,6 +979,9 @@ class AdminServiceController extends Controller
         ]);
 
         $transaction = Transaction::where('type', 'logs')->findOrFail($id);
+        if (!empty($transaction->idempotency_key)) {
+            return redirect()->back()->with('error', 'This order is fulfilled by the connected provider and cannot be manually overridden.');
+        }
         $responseData = is_array($transaction->response)
             ? $transaction->response
             : (json_decode($transaction->response ?? '[]', true) ?: []);

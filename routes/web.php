@@ -37,6 +37,8 @@ use App\Http\Controllers\Payments\FlutterwaveEventController;
 use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\SmsBusRentController;
 use App\Http\Controllers\AdminSmsBusRentController;
+use App\Http\Controllers\GramlsocialLogController;
+use App\Http\Controllers\AdminGramlsocialController;
 
 Route::get('/', [MarketingController::class, 'home'])->name('marketing.home');
 Route::get('/services', [MarketingController::class, 'services'])->name('marketing.services');
@@ -290,9 +292,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/prepare-purchase-provider3', [CountryController::class, 'preparePurchase'])
         ->middleware('auth', 'check.user.not.blocked')->name('prepare.purchase.provider3');
 
-    Route::get('/logs/{product}/prepare', [CountryController::class, 'prepareLogPurchase'])
-        ->middleware('auth', 'check.user.not.blocked')->name('logs.prepare');
-
     // ==================== COMMON ROUTES (BOTH PROVIDERS) ====================
     // Payment confirmation page
     Route::get('/confirm-payment', [CountryController::class, 'showConfirm'])
@@ -328,9 +327,14 @@ Route::middleware('auth')->group(function () {
 
     // USER LOGS PAGE (outside admin group)
     Route::middleware(['auth', 'check.user.not.blocked'])->group(function () {
-        Route::get('/logs', [CountryController::class, 'showLogs'])->name('logs');
-        Route::get('/logs/{id}/purchase', [CountryController::class, 'checkoutLog'])->name('logs.checkout');
-        Route::post('/logs/{id}/purchase', [CountryController::class, 'processLogPurchase'])->name('logs.process');
+        Route::get('/logs', [GramlsocialLogController::class, 'index'])
+            ->middleware('check.service.active:logs')->name('logs');
+        Route::get('/logs/{id}/purchase', [GramlsocialLogController::class, 'checkout'])
+            ->middleware('check.service.active:logs')->name('logs.checkout');
+        Route::post('/logs/{id}/purchase', [GramlsocialLogController::class, 'purchase'])
+            ->middleware('check.service.active:logs', 'throttle:5,1')->name('logs.process');
+        Route::post('/logs/{id}/check-status', [GramlsocialLogController::class, 'checkStatus'])
+            ->middleware('throttle:10,1')->name('logs.check-status');
     });
 
     Route::get('/jambepin', [JambPinController::class, 'show'])->middleware('check.user.not.blocked')->name('jamb.show');
@@ -435,6 +439,10 @@ Route::middleware(['admin'])->prefix('admin')->group(function () {
     Route::post('/logs/create', [AdminServiceController::class, 'createLogProduct'])->name('admin.logs.create');
     Route::post('/logs/{id}/details', [AdminServiceController::class, 'updateLogDetails'])->name('admin.logs.updateDetails');
     Route::post('/logs/{id}/fulfill', [AdminServiceController::class, 'fulfillLogOrder'])->name('admin.logs.fulfill');
+    Route::post('/logs/gramlsocial/sync', [AdminGramlsocialController::class, 'sync'])
+        ->middleware('throttle:2,1')->name('admin.logs.gramlsocial.sync');
+    Route::post('/logs/gramlsocial/markup', [AdminGramlsocialController::class, 'updateGlobalMarkup'])->name('admin.logs.gramlsocial.markup');
+    Route::post('/logs/{id}/gramlsocial-markup', [AdminGramlsocialController::class, 'updateProductMarkup'])->name('admin.logs.gramlsocial.product-markup');
 
     Route::get('/smsbus-rentals', [AdminSmsBusRentController::class, 'index'])->name('admin.smsbus-rentals.index');
     Route::get('/smsbus-rentals/transactions/{transaction}', [AdminSmsBusRentController::class, 'showTransaction'])->name('admin.smsbus-rentals.transactions.show');

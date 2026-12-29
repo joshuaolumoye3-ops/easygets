@@ -530,12 +530,20 @@
                         $status       = strtolower($transaction->status ?? 'pending');
                         $isPending    = $status === 'pending';
                         $isFulfilled  = in_array($status, ['success', 'completed', 'successful']);
+                        $isGramlsocial = !empty($transaction->idempotency_key);
+                        $providerOrderId = $response['provider_order_id'] ?? null;
+                        $providerTransactionId = $response['provider_transaction_id'] ?? null;
+                        $providerStatus = $response['provider_status'] ?? null;
+                        $providerTotal = $response['provider_total'] ?? null;
 
                         $credentials = [];
                         if (!empty($response['credentials']) && is_array($response['credentials'])) {
                             $credentials = array_values($response['credentials']);
                         } elseif (!empty($response['login_details'])) {
                             $credentials = [trim($response['login_details'])];
+                        }
+                        if (!empty($response['encrypted_accounts']) && is_array($response['encrypted_accounts'])) {
+                            $credentials = \App\Support\LogAccountVault::open($response['encrypted_accounts']);
                         }
 
                         $quantity = max(1, intval($response['quantity'] ?? 0));
@@ -591,6 +599,34 @@
                                 @if($transaction->description)
                                     <div class="order-desc">{{ $transaction->description }}</div>
                                 @endif
+                                @if($isGramlsocial)
+                                    <div class="order-desc">
+                                        Customer: {{ $transaction->user?->email ?? $transaction->user?->username ?? 'Unknown' }}
+                                        @if($providerOrderId)
+                                            <span class="sep"></span> Delivery reference: {{ $providerOrderId }}
+                                        @endif
+                                        @if($providerTransactionId)
+                                            <span class="sep"></span> Transaction reference: {{ $providerTransactionId }}
+                                        @endif
+                                        @if($providerStatus)
+                                            <span class="sep"></span> Delivery status: {{ ucfirst($providerStatus) }}
+                                        @endif
+                                        @if(is_numeric($providerTotal))
+                                            <span class="sep"></span> Supplier total: ₦{{ number_format((float) $providerTotal, 2) }}
+                                        @endif
+                                        <span class="sep"></span> Delivered: {{ $fulfilledCount }}/{{ $quantity }}
+                                    </div>
+                                    @if(!empty($credentials))
+                                        <details class="mt-2 text-xs">
+                                            <summary class="cursor-pointer font-semibold text-indigo-300">View delivered account details</summary>
+                                            <div class="mt-2 space-y-2">
+                                                @foreach($credentials as $account)
+                                                    <pre class="whitespace-pre-wrap break-words rounded bg-slate-950/40 p-3">{{ $account }}</pre>
+                                                @endforeach
+                                            </div>
+                                        </details>
+                                    @endif
+                                @endif
                                 @if($fulfilledCount > 0)
                                     <div class="login-preview">
                                         <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
@@ -606,7 +642,7 @@
                                     {{ $partialFill ? "Partial ({$fulfilledCount}/{$quantity})" : ($isPending ? 'Pending' : ($isFulfilled ? 'Fulfilled' : ucfirst($transaction->status))) }}
                                 </span>
 
-                                @if($isPending)
+                                @if($isPending && !$isGramlsocial)
                                     <button
                                         class="btn-fulfil"
                                         id="btn-{{ $transaction->id }}"
@@ -619,7 +655,7 @@
                         </div>
 
                         {{-- Fulfil Form --}}
-                        @if($isPending)
+                        @if($isPending && !$isGramlsocial)
                             <div class="fulfil-panel" id="fulfil-{{ $transaction->id }}">
                                 <div class="fulfil-inner">
                                     <div class="fulfil-head">

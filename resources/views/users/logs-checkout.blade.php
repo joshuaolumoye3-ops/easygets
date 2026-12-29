@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Checkout - {{ $product->name }}')
+@section('title', 'Checkout - ' . $product->name)
 
 @section('content')
 <div class="max-w-lg mx-auto py-8 px-4 sm:px-6 lg:px_8 font-[Inter]">
@@ -50,7 +50,7 @@
             <div class="flex items-center gap-3">
                 <button type="button" id="qty-minus"
                     class="w-10 h-10 rounded-lg border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-100 transition font-bold text-lg">−</button>
-                <input type="number" id="quantity" value="1" min="1" max="10" readonly
+                <input type="number" id="quantity" value="{{ $product->min_quantity }}" min="{{ $product->min_quantity }}" max="{{ $product->max_quantity }}" readonly
                     class="w-16 text-center border border-gray-200 rounded-lg h-10 font-bold text-gray-800 focus:outline-none">
                 <button type="button" id="qty-plus"
                     class="w-10 h-10 rounded-lg border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-100 transition font-bold text-lg">+</button>
@@ -65,11 +65,11 @@
             </div>
             <div class="flex justify-between text-sm text-gray-600 mb-2">
                 <span>Quantity</span>
-                <span class="font-semibold" id="summary-qty">1</span>
+                <span class="font-semibold" id="summary-qty">{{ $product->min_quantity }}</span>
             </div>
             <div class="border-t border-gray-200 pt-2 mt-2 flex justify-between font-bold text-gray-800">
                 <span>Total</span>
-                <span class="text-green-600" id="summary-total">₦{{ number_format($product->price, 2) }}</span>
+                <span class="text-green-600" id="summary-total">₦{{ number_format($product->price * $product->min_quantity, 2) }}</span>
             </div>
             {{-- Referral split hint (injected by JS when toggle is on) --}}
             <div id="referral-split-summary" class="hidden mt-2 pt-2 border-t border-gray-100 space-y-1"></div>
@@ -107,18 +107,22 @@
         </button>
     </div>
 
-    <div class="text-center text-xs text-gray-400">Powered by HecksTechie &mdash; Secure logs delivery</div>
+    <div class="text-center text-xs text-gray-400">Secure delivery by EasyGets</div>
 </div>
 
 <script>
 const unitPrice = {{ $product->price }};
 const productId = {{ $product->id }};
+const minQuantity = {{ $product->min_quantity }};
+const maxQuantity = {{ $product->max_quantity }};
 const walletBalance = {{ auth()->user()->wallet->balance ?? 0 }};
+const purchaseToken = @json($product->purchase_token);
+const purchaseUrl = @json(route('logs.process', $product->id));
 
 // ── Quantity controls ─────────────────────────────────────────────────────────
 document.getElementById('qty-minus').addEventListener('click', function () {
     const input = document.getElementById('quantity');
-    if (parseInt(input.value) > 1) {
+    if (parseInt(input.value) > minQuantity) {
         input.value = parseInt(input.value) - 1;
         updateSummary();
     }
@@ -126,7 +130,7 @@ document.getElementById('qty-minus').addEventListener('click', function () {
 
 document.getElementById('qty-plus').addEventListener('click', function () {
     const input = document.getElementById('quantity');
-    if (parseInt(input.value) < 10) {
+    if (parseInt(input.value) < maxQuantity) {
         input.value = parseInt(input.value) + 1;
         updateSummary();
     }
@@ -270,7 +274,7 @@ function submitPurchase() {
         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/></svg> Processing...`;
 
     // ── Fire request ──────────────────────────────────────────────────────────
-    fetch(`/app/logs/${productId}/purchase`, {
+    fetch(purchaseUrl, {
         method: 'POST',
         headers: {
             'Content-Type':  'application/json',
@@ -280,6 +284,7 @@ function submitPurchase() {
         body: JSON.stringify({
             quantity:              parseInt(document.getElementById('quantity').value),
             pin:                   pin,
+            purchase_token:        purchaseToken,
             use_referral_balance:  window.ReferralToggle && ReferralToggle.isOn() ? 1 : 0,
         }),
     })

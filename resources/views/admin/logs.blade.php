@@ -510,6 +510,35 @@
             </div>
         </div>
 
+        <div class="tcard">
+            <div class="tcard-head">
+                <div class="tcard-title">
+                    <h3>EasyGets Logs Catalog</h3>
+                    <span class="count-pill">Secure API catalog</span>
+                </div>
+                <form action="{{ route('admin.logs.gramlsocial.sync') }}" method="POST">
+                    @csrf
+                    <button type="submit" class="btn-secondary">Sync catalog</button>
+                </form>
+            </div>
+            <div class="form-body">
+                <p style="color:var(--t2);font-size:13px;margin:0 0 14px;">
+                    Catalog products and fulfillment are managed through EasyGets. API credentials stay server-side.
+                    Product-specific percentages override the global percentage.
+                </p>
+                <form action="{{ route('admin.logs.gramlsocial.markup') }}" method="POST" class="form-actions">
+                    @csrf
+                    <div class="fg" style="max-width:260px;">
+                        <label class="fl" for="logs_global_percentage">Global markup (%)</label>
+                        <input class="fi" id="logs_global_percentage" type="number" name="global_percentage"
+                            value="{{ old('global_percentage', $provider->markup_percentage ?? 0) }}"
+                            min="0" max="1000" step="0.01" required>
+                    </div>
+                    <button type="submit" class="btn-primary">Apply to all products</button>
+                </form>
+            </div>
+        </div>
+
         {{-- Stats --}}
         @php
             $totalProducts  = $products->count();
@@ -735,10 +764,12 @@
                                 {{ $product->is_active ? 'Active' : 'Inactive' }}
                             </span>
                             <div class="product-actions">
-                                <button class="btn-edit" onclick="toggleEdit({{ $product->id }})">
-                                    <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                                    Edit
-                                </button>
+                                @unless(str_starts_with((string) $product->product_code, 'gramlsocial-'))
+                                    <button class="btn-edit" onclick="toggleEdit({{ $product->id }})">
+                                        <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                        Edit
+                                    </button>
+                                @endunless
                                 <form action="{{ route('admin.products.toggle', ['id' => $product->id]) }}" method="POST" style="margin:0;">
                                     @csrf
                                     @if($product->is_active)
@@ -755,6 +786,21 @@
                                 </form>
                             </div>
                         </div>
+
+                        @if(str_starts_with((string) $product->product_code, 'gramlsocial-'))
+                            <form action="{{ route('admin.logs.gramlsocial.product-markup', $product->id) }}" method="POST" class="form-actions" style="padding: 0 18px 14px;">
+                                @csrf
+                                <div class="fg" style="max-width:260px;">
+                                    <label class="fl">Service markup (%)</label>
+                                    <input class="fi" type="number" name="markup_percentage"
+                                        value="{{ $product->markup_percentage }}"
+                                        min="0" max="1000" step="0.01"
+                                        placeholder="Global: {{ $provider->markup_percentage ?? 0 }}">
+                                    <span style="font-size:11px;color:var(--t3);">Leave blank to use the global markup. Current customer price: ₦{{ number_format($product->client_price, 2) }}</span>
+                                </div>
+                                <button type="submit" class="btn-primary">Save service markup</button>
+                            </form>
+                        @endif
 
                         {{-- Inline Edit Panel --}}
                         <div class="edit-panel" id="edit-{{ $product->id }}">

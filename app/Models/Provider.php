@@ -9,7 +9,7 @@ class Provider extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['service_id', 'name', 'code', 'api_identifier', 'status'];
+    protected $fillable = ['service_id', 'name', 'code', 'api_identifier', 'status', 'markup_percentage'];
 
     public function service()
     {

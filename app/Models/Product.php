@@ -24,6 +24,9 @@ class Product extends Model
         'image_url',
         'mode',
         'log_details',
+        'markup_percentage',
+        'min_quantity',
+        'max_quantity',
     ];
 
     protected $casts = [

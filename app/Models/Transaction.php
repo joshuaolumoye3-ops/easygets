@@ -8,6 +8,7 @@ class Transaction extends Model
 {
     protected $fillable = [
         'reference',
+        'idempotency_key',
         'user_id',
         'type',
         'channel',
@@ -20,6 +21,7 @@ class Transaction extends Model
         'balance_after', // ADDED: Track balance after transaction
         'request_id',
         'service_name',
+        'service_id',
         'service_logo',
         'country_id',
         'country_name',

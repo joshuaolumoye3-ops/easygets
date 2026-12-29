@@ -50,6 +50,10 @@ return [
         'api_url' => env('MORETHANPANEL_API_URL', 'https://morethanpanel.com/api/v2'),
         'api_key' => env('MORETHANPANEL_API_KEY'),
     ],
+    'gramlsocial' => [
+        'base_url' => env('GRAMLSOCIAL_API_URL', 'https://gramlsocial.com/api/v1'),
+        'api_key' => env('GRAMLSOCIAL_API_KEY'),
+    ],
     'flutterwave' => [
         'base_url'    => env('FLW_BASE_URL', 'https://api.flutterwave.com/v3'),
         'secret_key'  => env('FLW_SECRET_KEY'),

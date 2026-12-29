@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\PublicText;
+use App\Support\LogAccountVault;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -521,7 +522,9 @@ class HistoryController extends Controller
                 }
 
                 $credentials = [];
-                if (!empty($response['credentials']) && is_array($response['credentials'])) {
+                if (!empty($response['encrypted_accounts']) && is_array($response['encrypted_accounts'])) {
+                    $credentials = LogAccountVault::open($response['encrypted_accounts']);
+                } elseif (!empty($response['credentials']) && is_array($response['credentials'])) {
                     $credentials = array_values($response['credentials']);
                 } elseif (!empty($response['login_details'])) {
                     $credentials = [trim($response['login_details'])];
@@ -545,6 +548,14 @@ class HistoryController extends Controller
                     'notes'          => $response['notes'] ?? null,
                     'country'        => $country,
                     'country_code'   => $countryCode,
+                    'provider_label' => 'EasyGets',
+                    'provider_status'=> $response['provider_status'] ?? null,
+                    'provider_order_id' => $response['provider_order_id'] ?? null,
+                    'can_check_status' => strtolower((string) $t->status) === 'pending'
+                        && !empty($t->idempotency_key),
+                    'check_status_url' => !empty($t->idempotency_key)
+                        ? route('logs.check-status', $t->id)
+                        : null,
                 ];
             });
     }

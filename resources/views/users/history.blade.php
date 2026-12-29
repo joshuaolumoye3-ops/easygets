@@ -248,6 +248,8 @@
                                 @endif
                                 <span class="log-sep"></span>
                                 <span>{{ $log['date'] ?? 'N/A' }}</span>
+                                <span class="log-sep"></span>
+                                <span>{{ $log['provider_label'] ?? 'EasyGets' }}</span>
                             </div>
                         </div>
 
@@ -256,6 +258,10 @@
                                     <span class="dot"></span>
                                     {{ $statusText }}
                                 </span>
+                                <button type="button" class="mt-2 block w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                                    onclick="event.stopPropagation(); openLogsModal({{ $log['id'] }})">
+                                    View details
+                                </button>
                             </div>
                         </div>
                 </div>{{-- .log-card --}}
@@ -639,6 +645,7 @@ const ALL_SOCIAL_BOOSTS = @json($socialBoosts);
 const ALL_LOGS          = @json($logs ?? []);
 const ALL_ESIMS         = @json($esims ?? []);
 const ALL_GIFTCARDS     = @json($giftcards ?? []);
+const LOGS_CSRF_TOKEN   = @json(csrf_token());
 
 // Build a keyed map for quick O(1) lookup in modal
 const logsData = {};
@@ -1135,7 +1142,7 @@ function openLogsModal(logId) {
     }
 
     let pendingHtml = '';
-    if (!hasDetails) {
+    if (!hasDetails && isPending) {
         pendingHtml = `
             <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-5 mb-4">
                 <div class="flex gap-3">
@@ -1143,8 +1150,9 @@ function openLogsModal(logId) {
                     <div>
                         <h4 class="font-bold text-yellow-900 mb-2">We're preparing your order</h4>
                         <p class="text-sm text-yellow-800 mb-3">
-                            Our team is working on delivering your login credentials. This usually takes a few minutes — check back shortly or refresh the page to see the latest update.
+                            Your order is awaiting delivery confirmation. Check the latest status below; delivered details will appear here automatically.
                         </p>
+                        ${log.can_check_status ? `<button type="button" onclick="refreshLogsStatus(${logId})" class="mb-3 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Check delivery status</button>` : ''}
                         <div class="space-y-2">
                             <div class="flex items-center gap-2 text-sm">
                                 <svg width="14" height="14" fill="currentColor" class="text-green-600" viewBox="0 0 20 20">
@@ -1165,6 +1173,12 @@ function openLogsModal(logId) {
                         </div>
                     </div>
                 </div>
+            </div>`;
+    } else if (!hasDetails && (log.status ?? '').toLowerCase() === 'refunded') {
+        pendingHtml = `
+            <div class="bg-purple-50 border border-purple-200 rounded-lg p-5 mb-4">
+                <h4 class="font-bold text-purple-900 mb-2">Order refunded</h4>
+                <p class="text-sm text-purple-800">This order was not delivered. The amount has been returned to your account balance.</p>
             </div>`;
     }
 
@@ -1209,6 +1223,18 @@ function openLogsModal(logId) {
                     <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Order Date</p>
                     <p class="text-sm font-semibold text-gray-900">${!empty(log.date) ? escapeHtml(log.date) : 'N/A'}</p>
                 </div>
+                <div class="bg-gray-50 rounded-lg p-3 col-span-2">
+                    <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Provider</p>
+                    <p class="text-sm font-semibold text-gray-900">${escapeHtml(log.provider_label || 'EasyGets')}</p>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-3">
+                    <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Quantity</p>
+                    <p class="text-sm font-semibold text-gray-900">${Number(log.quantity || 1)}</p>
+                </div>
+                <div class="bg-gray-50 rounded-lg p-3">
+                    <p class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Delivery status</p>
+                    <p class="text-sm font-semibold text-gray-900">${escapeHtml(log.provider_status || log.status || 'Pending')}</p>
+                </div>
             </div>
 
             ${pendingHtml}
@@ -1226,6 +1252,31 @@ function openLogsModal(logId) {
 
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+}
+
+async function refreshLogsStatus(logId) {
+    const log = logsData[logId];
+    if (!log || !log.check_status_url) return;
+
+    try {
+        const response = await fetch(log.check_status_url, {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': LOGS_CSRF_TOKEN,
+                'Accept': 'application/json',
+            },
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            showToast(data.message || 'Status is temporarily unavailable.', 'error');
+            return;
+        }
+
+        showToast(data.message || 'Order status updated.', 'success');
+        window.location.reload();
+    } catch (error) {
+        showToast('Status is temporarily unavailable. Please try again shortly.', 'error');
+    }
 }
 
 function closeLogsModal() {
