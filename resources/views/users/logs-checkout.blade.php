@@ -21,22 +21,32 @@
 
         {{-- Product Card --}}
         <div class="border border-gray-100 rounded-xl p-5 mb-6 bg-gray-50">
-            <div class="flex items-start justify-between mb-3">
-                <div class="flex items-center gap-3">
-                    @if(!empty($product->image_url))
-                        <div class="relative">
-                            <img src="{{ $product->image_url }}" alt="{{ $product->name }}" class="w-20 h-20 object-cover rounded-lg shadow-sm border border-gray-200" onerror="this.onerror=null; this.src='/assets/sim-icon.svg'" />
-                            @if(!empty($product->country_code))
-                                <img src="https://flagcdn.com/w20/{{ strtolower($product->country_code) }}.png" alt="{{ $product->country ?? '' }}" style="position:absolute;right:-6px;bottom:-6px;width:28px;height:18px;border-radius:3px;border:1px solid #e6e6e6;object-fit:cover;" onerror="this.style.display='none'" />
-                            @endif
-                        </div>
-                    @endif
-                    <div>
-                        <span class="inline-block bg-green-100 rounded-full px-3 py-1 text-xs font-semibold text-green-700">
-                            {{ $product->country }}
-                        </span>
-                        <div class="text-xs font-mono font-bold text-gray-400 uppercase mt-1">{{ $product->country_code }}</div>
+            <div class="flex items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-14 h-14 shrink-0 rounded-2xl bg-white border border-gray-200 flex items-center justify-center overflow-hidden">
+                        @if(!empty($product->service_logo_url))
+                            <img src="{{ $product->service_logo_url }}" alt="{{ $product->service_name }} logo"
+                                class="w-9 h-9 object-contain" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden')">
+                            <span class="hidden w-full h-full flex items-center justify-center bg-green-50 text-green-700 font-bold text-xl">{{ $product->service_initial }}</span>
+                        @else
+                            <span class="w-full h-full flex items-center justify-center bg-green-50 text-green-700 font-bold text-xl">{{ $product->service_initial }}</span>
+                        @endif
                     </div>
+                    <div class="min-w-0">
+                        <p class="text-[10px] uppercase tracking-wider font-semibold text-gray-400">Service</p>
+                        <p class="font-bold text-gray-800 truncate">{{ $product->service_name }}</p>
+                    </div>
+                </div>
+                <div class="shrink-0 flex items-center gap-2 rounded-xl bg-white border border-gray-200 px-2.5 py-2">
+                    @if(!empty($product->country_code))
+                        <img src="https://flagcdn.com/w40/{{ strtolower($product->country_code) }}.png"
+                            alt="{{ $product->country }} flag" class="w-7 h-5 rounded-sm border border-black/5 object-cover"
+                            onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden')">
+                        <span class="hidden" aria-hidden="true">🌐</span>
+                    @else
+                        <span aria-hidden="true">🌐</span>
+                    @endif
+                    <span class="text-xs font-semibold text-gray-700">{{ $product->country }}</span>
                 </div>
             </div>
             <h2 class="font-bold text-gray-800 text-lg mb-2">{{ $product->name }}</h2>

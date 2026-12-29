@@ -12,6 +12,7 @@ use App\Models\Wallet;
 use App\Services\GramlsocialApiException;
 use App\Services\GramlsocialClient;
 use App\Support\LogAccountVault;
+use App\Support\LogCatalogPresentation;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -38,6 +39,7 @@ class GramlsocialLogController extends Controller
             });
         }
 
+        $query->orderByRaw(LogCatalogPresentation::popularOrderSql());
         match ($request->get('sort', 'default')) {
             'price_desc' => $query->orderByDesc('client_price'),
             'name_asc' => $query->orderBy('name'),
@@ -47,14 +49,26 @@ class GramlsocialLogController extends Controller
 
         $products = $query->paginate(20);
         $products->getCollection()->transform(function (Product $product) use ($provider) {
+            $presentation = LogCatalogPresentation::presentation(
+                $product->name,
+                $product->description,
+                $product->country,
+                $product->country_code,
+                $product->image_url,
+                $product->category
+            );
+
             return (object) [
                 'id' => $product->id,
-                'name' => $product->name,
-                'description' => $product->description ?? 'Premium logs access',
+                'name' => $presentation['name'],
+                'description' => $presentation['description'] ?: 'Premium logs access',
                 'price' => $this->priceFor($product, $provider),
                 'image_url' => $product->image_url,
-                'country' => $product->country ?? 'Global',
-                'country_code' => $product->country_code ? strtoupper($product->country_code) : 'GLB',
+                'service_name' => $presentation['service_name'],
+                'service_logo_url' => $presentation['service_logo_url'],
+                'service_initial' => $presentation['service_initial'],
+                'country' => $presentation['country'],
+                'country_code' => $presentation['country_code'],
             ];
         });
 
@@ -120,14 +134,25 @@ class GramlsocialLogController extends Controller
             return redirect()->route('logs')->withErrors('This product is temporarily unavailable. Please try again shortly.');
         }
 
+        $presentation = LogCatalogPresentation::presentation(
+            $product->name,
+            $product->description,
+            $product->country,
+            $product->country_code,
+            $product->image_url,
+            $product->category
+        );
         $productData = (object) [
             'id' => $product->id,
-            'name' => $product->name,
-            'description' => $product->description ?? 'Premium logs access',
+            'name' => $presentation['name'],
+            'description' => $presentation['description'] ?: 'Premium logs access',
             'price' => $this->priceFor($product, $provider),
             'image_url' => $product->image_url,
-            'country' => $product->country ?? 'Global',
-            'country_code' => $product->country_code ? strtoupper($product->country_code) : 'GLB',
+            'service_name' => $presentation['service_name'],
+            'service_logo_url' => $presentation['service_logo_url'],
+            'service_initial' => $presentation['service_initial'],
+            'country' => $presentation['country'],
+            'country_code' => $presentation['country_code'],
             'min_quantity' => max(1, (int) $product->min_quantity),
             'max_quantity' => min(1000000, max(1, (int) $product->max_quantity)),
             'purchase_token' => (string) Str::uuid(),

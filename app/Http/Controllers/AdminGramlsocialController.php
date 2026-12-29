@@ -7,6 +7,7 @@ use App\Models\Provider;
 use App\Models\Service;
 use App\Services\GramlsocialApiException;
 use App\Services\GramlsocialClient;
+use App\Support\LogCatalogPresentation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -53,17 +54,36 @@ class AdminGramlsocialController extends Controller
                 continue;
             }
 
+            $rawCountry = $item['country'] ?? $item['country_name'] ?? $item['countryName'] ?? null;
+            if (is_array($rawCountry)) {
+                $rawCountryCode = $rawCountry['country_code'] ?? $rawCountry['code'] ?? $rawCountry['iso2'] ?? null;
+                $rawCountry = $rawCountry['name'] ?? $rawCountry['title'] ?? null;
+            } else {
+                $rawCountryCode = null;
+            }
+            $rawCountryCode = $item['country_code'] ?? $item['countryCode'] ?? $item['iso2'] ?? $rawCountryCode;
+            $rawCategory = $item['category'] ?? $item['platform'] ?? $item['service_name'] ?? null;
+            if (is_array($rawCategory)) {
+                $rawCategory = $rawCategory['name'] ?? $rawCategory['title'] ?? null;
+            }
+            $presentation = LogCatalogPresentation::presentation(
+                $name,
+                is_string($item['description'] ?? $item['desc'] ?? null) ? ($item['description'] ?? $item['desc']) : null,
+                is_string($rawCountry) ? $rawCountry : null,
+                is_string($rawCountryCode) ? $rawCountryCode : null,
+                null,
+                is_string($rawCategory) ? $rawCategory : null
+            );
+
             $normalized[(string) $id] = [
                 'id' => (string) $id,
-                'name' => trim($name),
+                'name' => $presentation['name'],
                 'price' => round((float) $price, 2),
-                'description' => is_string($item['description'] ?? $item['desc'] ?? null)
-                    ? ($item['description'] ?? $item['desc'])
-                    : null,
-                'country' => is_string($item['country'] ?? $item['country_name'] ?? null)
-                    ? ($item['country'] ?? $item['country_name'])
-                    : 'Global',
-                'country_code' => strtoupper(substr((string) ($item['country_code'] ?? ''), 0, 2)),
+                'description' => $presentation['description'],
+                'category' => is_string($rawCategory) ? LogCatalogPresentation::cleanText($rawCategory) : null,
+                'country' => $presentation['country'],
+                'country_code' => $presentation['country_code'],
+                'image_url' => $this->providerImage($item),
                 'min_quantity' => min(1000000, max(1, (int) ($item['min_quantity'] ?? $item['min'] ?? 1))),
                 'max_quantity' => min(1000000, max(1, (int) ($item['max_quantity'] ?? $item['max'] ?? 1))),
             ];
@@ -89,8 +109,10 @@ class AdminGramlsocialController extends Controller
                         2
                     ),
                     'description' => $item['description'],
+                    'category' => $item['category'],
                     'country' => $item['country'],
                     'country_code' => $item['country_code'] ?: null,
+                    'image_url' => $item['image_url'],
                     'min_quantity' => $item['min_quantity'],
                     'max_quantity' => max($item['min_quantity'], $item['max_quantity']),
                     'mode' => 'automatic',
@@ -163,5 +185,18 @@ class AdminGramlsocialController extends Controller
             ['code' => 'logs'],
             ['name' => 'Logs Service', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
         );
+    }
+
+    private function providerImage(array $item): ?string
+    {
+        foreach (['image_url', 'logo_url', 'icon_url', 'logo', 'image', 'icon'] as $key) {
+            $value = $item[$key] ?? null;
+            if (is_string($value) && filter_var($value, FILTER_VALIDATE_URL)
+                && strtolower((string) parse_url($value, PHP_URL_SCHEME)) === 'https') {
+                return $value;
+            }
+        }
+
+        return null;
     }
 }

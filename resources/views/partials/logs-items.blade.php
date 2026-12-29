@@ -1,42 +1,57 @@
 @forelse($products as $product)
 @php
-    $flagCode = null;
-    if (!empty($product->country_code)) {
-        $flagCode = strtolower($product->country_code);
-    } elseif (!empty($product->country)) {
-        $flagCode = strtolower(substr($product->country, 0, 2));
-    }
+    $flagCode = preg_match('/^[A-Z]{2}$/', (string) ($product->country_code ?? ''))
+        ? strtolower($product->country_code)
+        : null;
 @endphp
-<div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
-
-    {{-- Flag / Image Area --}}
-    <div class="flex items-center justify-center bg-gray-50 p-5 h-32 relative">
-        @if(!empty($product->image_url))
-            <img src="{{ $product->image_url }}" alt="{{ $product->name }}" class="w-20 h-20 object-cover rounded-lg shadow-sm border border-gray-200" onerror="this.onerror=null; this.src='/assets/sim-icon.svg'" />
-        @else
+<div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col hover:shadow-md hover:border-gray-200 transition">
+    <div class="p-3 flex items-center justify-between gap-2 border-b border-gray-50">
+        <div class="flex min-w-0 items-center gap-2">
+            <div class="w-11 h-11 shrink-0 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center overflow-hidden">
+                @if(!empty($product->service_logo_url))
+                    <img
+                        src="{{ $product->service_logo_url }}"
+                        alt="{{ $product->service_name }} logo"
+                        class="w-7 h-7 object-contain"
+                        loading="lazy"
+                        onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden')"
+                    >
+                    <span class="hidden w-full h-full flex items-center justify-center bg-emerald-50 text-emerald-700 font-bold text-lg">
+                        {{ $product->service_initial ?? 'S' }}
+                    </span>
+                @else
+                    <span class="w-full h-full flex items-center justify-center bg-emerald-50 text-emerald-700 font-bold text-lg">
+                        {{ $product->service_initial ?? 'S' }}
+                    </span>
+                @endif
+            </div>
+            <div class="min-w-0">
+                <p class="text-[9px] uppercase tracking-wider text-gray-400 font-semibold">Service</p>
+                <p class="text-xs font-bold text-gray-800 truncate">{{ $product->service_name ?? 'Digital service' }}</p>
+            </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-50 px-2 py-1.5">
             @if($flagCode)
                 <img
-                    src="https://flagcdn.com/w80/{{ $flagCode }}.png"
-                    alt="{{ $product->country ?? 'Country' }} flag"
-                    class="w-16 h-12 object-cover rounded-lg shadow-sm border border-gray-200"
-                    onerror="this.onerror=null; this.src='/assets/sim-icon.svg'; this.className='w-12 h-12 object-contain';"
-                />
+                    src="https://flagcdn.com/w40/{{ $flagCode }}.png"
+                    alt="{{ $product->country }} flag"
+                    class="w-6 h-4 rounded-sm object-cover border border-black/5"
+                    loading="lazy"
+                    onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden')"
+                >
+                <span class="hidden text-sm" aria-hidden="true">🌐</span>
             @else
-                <img src="/assets/sim-icon.svg" alt="Log" class="w-12 h-12 object-contain opacity-60" />
+                <span class="text-sm" aria-hidden="true">🌐</span>
             @endif
-        @endif
-
-        {{-- Overlay small country flag on one side if available --}}
-        @if($flagCode)
-            <img src="https://flagcdn.com/w20/{{ $flagCode }}.png" alt="{{ $product->country ?? '' }}" style="position:absolute;right:8px;bottom:8px;width:28px;height:18px;border-radius:3px;border:1px solid #e6e6e6;object-fit:cover;" onerror="this.style.display='none'" />
-        @endif
+            <span class="text-[10px] font-semibold text-blue-800 max-w-[78px] truncate">{{ $product->country ?: 'Global / Mixed' }}</span>
+        </div>
     </div>
 
     {{-- Product Info --}}
     <div class="p-3 flex flex-col flex-1">
 
         {{-- Name --}}
-        <h2 class="font-semibold text-gray-900 text-xs leading-snug line-clamp-2 mb-1">
+        <h2 class="font-semibold text-gray-900 text-xs leading-snug line-clamp-3 mb-1 min-h-[3rem]">
             {{ $product->name }}
         </h2>
 
@@ -49,11 +64,6 @@
 
         {{-- Badges --}}
         <div class="flex items-center gap-1 flex-wrap mb-3">
-            @if(!empty($product->country))
-                <span class="text-[10px] text-gray-600 bg-gray-100 rounded-full px-2 py-0.5">
-                    {{ $product->country }}
-                </span>
-            @endif
             @if(!empty($product->mode))
                 <span class="text-[10px] text-indigo-700 bg-indigo-50 rounded-full px-2 py-0.5">
                     {{ ucfirst($product->mode) }}

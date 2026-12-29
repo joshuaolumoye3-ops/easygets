@@ -15,6 +15,7 @@ class Product extends Model
         'product_sno',
         'product_id',
         'name',
+        'category',
         'api_price',
         'client_price',
         'is_active',
