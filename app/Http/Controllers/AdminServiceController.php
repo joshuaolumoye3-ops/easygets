@@ -806,8 +806,22 @@ class AdminServiceController extends Controller
     public function logsIndex()
     {
         $provider = $this->getLogsProvider();
-        $products = $provider->products()->orderByDesc('created_at')->get();
-        return view('admin.logs', compact('products', 'provider'));
+        $productQuery = $provider->products();
+        $totalProducts = (clone $productQuery)->count();
+        $activeProducts = (clone $productQuery)->where('is_active', true)->count();
+        $avgPrice = (float) ((clone $productQuery)->whereNotNull('client_price')->avg('client_price') ?? 0);
+        $products = (clone $productQuery)
+            ->orderByDesc('created_at')
+            ->paginate(10)
+            ->withQueryString();
+
+        return view('admin.logs', compact(
+            'products',
+            'provider',
+            'totalProducts',
+            'activeProducts',
+            'avgPrice'
+        ));
     }
 
     public function createLogProduct(Request $request)

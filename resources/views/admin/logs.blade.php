@@ -540,11 +540,6 @@
         </div>
 
         {{-- Stats --}}
-        @php
-            $totalProducts  = $products->count();
-            $activeProducts = $products->where('is_active', true)->count();
-            $avgPrice       = $products->avg('client_price') ?? 0;
-        @endphp
         <div class="stats">
             <div class="stat-card violet">
                 <div class="accent-line"></div>
@@ -699,7 +694,7 @@
             <div class="tcard-head">
                 <div class="tcard-title">
                     <h3>Existing Logs Products</h3>
-                    <span class="count-pill">{{ $products->count() }} items</span>
+                    <span class="count-pill">{{ number_format($totalProducts) }} items</span>
                 </div>
                 <div class="filter-group">
                     <button type="button" class="btn-secondary" id="filterAll">All</button>
@@ -932,6 +927,12 @@
                     </div>
                 @endforelse
             </div>
+
+            @if($products->hasPages())
+                <div class="px-4 py-4 border-t border-gray-100">
+                    {{ $products->links() }}
+                </div>
+            @endif
 
             <div class="info-footer">
                 <div class="info-footer-icon">
