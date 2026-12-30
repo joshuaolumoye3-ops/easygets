@@ -2,6 +2,53 @@
 
 @section('title', 'History')
 
+@push('styles')
+<style>
+    .history-tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.625rem;
+    }
+
+    .history-tab {
+        display: flex;
+        min-width: 0;
+        min-height: 48px;
+        align-items: center;
+        justify-content: center;
+        padding: 0.7rem 0.75rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.875rem;
+        font-size: 0.75rem;
+        line-height: 1.25;
+        text-align: center;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .history-tab:not(.bg-green-800):hover {
+        background-color: #e2e8f0;
+    }
+
+    .history-tab:focus-visible {
+        outline: 2px solid #03624c;
+        outline-offset: 2px;
+    }
+
+    .history-tab.bg-green-800 {
+        border-color: #03624c;
+        box-shadow: 0 2px 6px rgb(3 98 76 / 18%);
+    }
+
+    @media (min-width: 640px) {
+        .history-tabs {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+</style>
+@endpush
+
 @section('content')
 <div class="max-w-md mx-auto py-6 min-h-screen bg-gray-50">
     <!-- Header -->
@@ -15,13 +62,13 @@
     </div>
 
     <!-- Tabs -->
-    <div class="grid grid-cols-2 gap-2 px-2 sm:grid-cols-3 sm:px-4 lg:grid-cols-6 mb-6 bg-white py-4">
-        <button id="activationsBtn" class="text-center py-2.5 px-2 rounded-full font-semibold text-[11px] sm:text-xs leading-tight bg-green-800 text-white transition-colors">One-Time Numbers</button>
-        <button id="rentalsBtn" class="text-center py-2.5 px-2 rounded-full font-semibold text-[11px] sm:text-xs leading-tight bg-gray-200 text-gray-600 transition-colors">Rentals</button>
-        <button id="socialsBtn"     class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Socials</button>
-        <button id="logsBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Marketplace</button>
-        <button id="esimBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">eSIM</button>
-        <button id="giftcardsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Giftcards</button>
+    <div class="history-tabs mb-6 bg-white px-3 py-4 sm:px-4">
+        <button id="activationsBtn" type="button" aria-pressed="true" class="history-tab bg-green-800 font-semibold text-white">One-Time Numbers</button>
+        <button id="rentalsBtn" type="button" aria-pressed="false" class="history-tab bg-gray-100 font-semibold text-gray-600">Rentals</button>
+        <button id="socialsBtn" type="button" aria-pressed="false" class="history-tab bg-gray-100 font-semibold text-gray-600">Socials</button>
+        <button id="logsBtn" type="button" aria-pressed="false" class="history-tab bg-gray-100 font-semibold text-gray-600">Marketplace</button>
+        <button id="esimBtn" type="button" aria-pressed="false" class="history-tab bg-gray-100 font-semibold text-gray-600">eSIM</button>
+        <button id="giftcardsBtn" type="button" aria-pressed="false" class="history-tab bg-gray-100 font-semibold text-gray-600">Giftcards</button>
     </div>
 
     <div id="rentalsContent" class="space-y-4 px-4 transition-all duration-500 ease-in-out hidden">
@@ -766,7 +813,8 @@ function showTab(tab) {
         const btn = document.getElementById(id);
         if (!btn) return;
         btn.classList.remove('bg-green-800', 'text-white');
-        btn.classList.add('bg-gray-200', 'text-gray-600');
+        btn.classList.add('bg-gray-100', 'text-gray-600');
+        btn.setAttribute('aria-pressed', 'false');
     });
     const contentId = tab === 'activations' ? 'activationsContent'
                     : tab === 'socials'      ? 'socialsContent'
@@ -777,8 +825,9 @@ function showTab(tab) {
     document.getElementById(contentId)?.classList.remove('hidden');
     const activeBtn = document.getElementById(btnIds[tab]);
     if (activeBtn) {
-        activeBtn.classList.remove('bg-gray-200', 'text-gray-600');
+        activeBtn.classList.remove('bg-gray-100', 'text-gray-600');
         activeBtn.classList.add('bg-green-800', 'text-white');
+        activeBtn.setAttribute('aria-pressed', 'true');
     }
 }
 
