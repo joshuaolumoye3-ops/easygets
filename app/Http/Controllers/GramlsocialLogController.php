@@ -61,7 +61,7 @@ class GramlsocialLogController extends Controller
             return (object) [
                 'id' => $product->id,
                 'name' => $presentation['name'],
-                'description' => $presentation['description'] ?: 'Premium logs access',
+                'description' => $presentation['description'] ?: 'Premium marketplace product',
                 'price' => $this->priceFor($product, $provider),
                 'image_url' => $product->image_url,
                 'service_name' => $presentation['service_name'],
@@ -145,7 +145,7 @@ class GramlsocialLogController extends Controller
         $productData = (object) [
             'id' => $product->id,
             'name' => $presentation['name'],
-            'description' => $presentation['description'] ?: 'Premium logs access',
+            'description' => $presentation['description'] ?: 'Premium marketplace product',
             'price' => $this->priceFor($product, $provider),
             'image_url' => $product->image_url,
             'service_name' => $presentation['service_name'],
@@ -476,12 +476,12 @@ class GramlsocialLogController extends Controller
     {
         $service = Service::firstOrCreate(
             ['slug' => 'logs'],
-            ['name' => 'Logs', 'is_active' => true]
+            ['name' => 'Marketplace', 'is_active' => true]
         );
 
         return Provider::firstOrCreate(
             ['code' => 'logs'],
-            ['name' => 'Logs Service', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
+            ['name' => 'Marketplace', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
         );
     }
 }

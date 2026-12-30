@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 
-@section('title', 'Logs Orders')
+@section('title', 'Marketplace Orders')
 
 @section('content')
 <style>
@@ -411,7 +411,7 @@
         {{-- Page Header --}}
         <div class="phdr">
             <div class="phdr-brand">
-                <h1>Logs Orders</h1>
+                <h1>Marketplace Orders</h1>
                 <p>Review pending orders and fulfil them with login credentials.</p>
             </div>
             <div class="phdr-right">
@@ -580,7 +580,7 @@
 
                             {{-- Info --}}
                             <div class="order-info">
-                                <div class="order-name">{{ $transaction->service_name ?? $transaction->recipient ?? 'Logs Order' }}</div>
+                                <div class="order-name">{{ $transaction->service_name ?? $transaction->recipient ?? 'Marketplace Order' }}</div>
                                 <div class="order-meta">
                                     <span class="ref">{{ $transaction->reference }}</span>
                                     @if($transaction->country_name)
@@ -666,7 +666,7 @@
                                         @csrf
                                         <div class="fg">
                                             <p class="fl" style="margin-bottom: 12px;">
-                                                Fill the login details for each purchased log item below. The order remains pending until all {{ $quantity }} entries are completed.
+                                                Fill in the account details for each purchased item below. The order remains pending until all {{ $quantity }} entries are completed.
                                             </p>
                                         </div>
                                         @for ($i = 1; $i <= $quantity; $i++)
@@ -674,7 +674,7 @@
                                                 $existingDetail = trim((string)($credentials[$i - 1] ?? ''));
                                             @endphp
                                             <div class="fg">
-                                                <label class="fl" for="login_details_{{ $transaction->id }}_{{ $i }}">Login Details — Logs Purchase #{{ $i }}</label>
+                                                <label class="fl" for="login_details_{{ $transaction->id }}_{{ $i }}">Account Details — Marketplace Purchase #{{ $i }}</label>
                                                 <textarea
                                                     class="fa"
                                                     id="login_details_{{ $transaction->id }}_{{ $i }}"
@@ -717,7 +717,7 @@
                             <svg width="26" height="26" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/></svg>
                         </div>
                         <h3>No orders yet</h3>
-                        <p>Orders will appear here once users purchase logs access products. Pending orders require manual fulfilment.</p>
+                        <p>Orders will appear here when customers make marketplace purchases. Pending orders require manual fulfilment.</p>
                     </div>
                 @endforelse
             </div>

@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 
-@section('title', 'Logs Products')
+@section('title', 'Marketplace')
 
 @section('content')
 <style>
@@ -499,7 +499,7 @@
         {{-- Page Header --}}
         <div class="phdr">
             <div class="phdr-brand">
-                <h1>Logs Product Catalog</h1>
+                <h1>Marketplace Catalog</h1>
                 <p>Manage login and IP access products available to customers.</p>
             </div>
             <div class="phdr-right">
@@ -513,7 +513,7 @@
         <div class="tcard">
             <div class="tcard-head">
                 <div class="tcard-title">
-                    <h3>EasyGets Logs Catalog</h3>
+                    <h3>EasyGets Marketplace Catalog</h3>
                     <span class="count-pill">Secure API catalog</span>
                 </div>
                 <form action="{{ route('admin.logs.gramlsocial.sync') }}" method="POST">
@@ -582,7 +582,7 @@
         <div class="tcard">
             <div class="tcard-head">
                 <div class="tcard-title">
-                    <h3>Add New Logs Product</h3>
+                    <h3>Add Marketplace Product</h3>
                     <span class="count-pill">Create / Update</span>
                 </div>
             </div>
@@ -631,16 +631,16 @@
                     </div>
                     <hr class="form-divider">
                     <div class="section-label">
-                        <h4>Log Details <span style="color:var(--rose);">*</span></h4>
+                        <h4>Account Details <span style="color:var(--rose);">*</span></h4>
                         <span>(at least 1 required)</span>
                     </div>
                     <div id="logDetailsList"></div>
                     <button type="button" id="addLogBtn" class="btn-edit" style="margin-top:8px; height:34px;">
                         <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                        Add Log Detail
+                        Add Account Detail
                     </button>
                     <input type="hidden" name="log_details" id="logDetailsInput">
-                    <div id="logDetailsError" style="color:var(--rose);font-size:12px;margin-top:6px;display:none;">At least one log detail is required for automatic logs.</div>
+                    <div id="logDetailsError" style="color:var(--rose);font-size:12px;margin-top:6px;display:none;">At least one account detail is required for automatic fulfillment.</div>
                     <div class="form-actions" style="margin-top:14px;">
                         <button type="submit" class="btn-primary">
                             <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -693,7 +693,7 @@
         <div class="tcard">
             <div class="tcard-head">
                 <div class="tcard-title">
-                    <h3>Existing Logs Products</h3>
+                    <h3>Marketplace Products</h3>
                     <span class="count-pill">{{ number_format($totalProducts) }} items</span>
                 </div>
                 <div class="filter-group">
@@ -853,7 +853,7 @@
                         <div class="details-panel" id="details-{{ $product->id }}">
                             <div class="details-panel-header">
                                 <div class="details-panel-header-text">
-                                    <h4>📝 Log Credentials</h4>
+                                    <h4>📝 Account Credentials</h4>
                                     <p>Sold credentials are locked and retained for audit. Add new details below to replenish stock.</p>
                                 </div>
                                 <button type="button" class="btn-edit" onclick="addLogDetailRow({{ $product->id }})" style="flex-shrink:0;">
@@ -898,7 +898,7 @@
                                         </div>
                                     @empty
                                         <div style="padding:16px;text-align:center;color:var(--t3);font-size:12px;">
-                                            No log details added yet. Use the button above to add new credentials.
+                                            No account details added yet. Use the button above to add new credentials.
                                         </div>
                                     @endforelse
                                 </div>
@@ -922,8 +922,8 @@
                         <div class="empty-icon-wrap">
                             <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
                         </div>
-                        <h3>No logs products yet</h3>
-                        <p>Create a product above and it will appear here. Products are shown to users when browsing available logs access packages.</p>
+                        <h3>No marketplace products yet</h3>
+                        <p>Create a product above and it will appear here for customers to browse and purchase.</p>
                     </div>
                 @endforelse
             </div>

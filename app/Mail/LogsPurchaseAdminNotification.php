@@ -23,7 +23,7 @@ class LogsPurchaseAdminNotification extends Mailable
 
     public function build()
     {
-        return $this->subject('New Logs Purchase: ' . ($this->user->username ?? $this->user->email))
+        return $this->subject('New Marketplace Purchase: ' . ($this->user->username ?? $this->user->email))
                     ->view('emails.logs_purchase_admin')
                     ->with([
                         'transaction' => $this->transaction,

@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Buy Logs')
+@section('title', 'Marketplace')
 
 @section('content')
 <div class="max-w-xl mx-auto py-0 font-[Inter] bg-[#f0f4f8] min-h-screen">
@@ -12,7 +12,7 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
             </svg>
         </a>
-        <h1 class="text-lg font-semibold text-gray-800 flex-1 text-center pr-5">Buy Logs</h1>
+        <h1 class="text-lg font-semibold text-gray-800 flex-1 text-center pr-5">Marketplace</h1>
     </div>
 
     <div class="px-4 pb-8">

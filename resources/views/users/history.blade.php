@@ -19,7 +19,7 @@
         <button id="activationsBtn" class="text-center py-2.5 px-2 rounded-full font-semibold text-[11px] sm:text-xs leading-tight bg-green-800 text-white transition-colors">One-Time Numbers</button>
         <button id="rentalsBtn" class="text-center py-2.5 px-2 rounded-full font-semibold text-[11px] sm:text-xs leading-tight bg-gray-200 text-gray-600 transition-colors">Rentals</button>
         <button id="socialsBtn"     class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Socials</button>
-        <button id="logsBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Logs</button>
+        <button id="logsBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Marketplace</button>
         <button id="esimBtn"        class="text-center py-2.5 px-1 rounded-full font-semibold text-[11px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">eSIM</button>
         <button id="giftcardsBtn" class="text-center py-2.5 px-1 rounded-full font-semibold text-[10px] sm:text-xs leading-tight whitespace-nowrap bg-gray-200 text-gray-600 transition-colors">Giftcards</button>
     </div>
@@ -175,13 +175,13 @@
                               d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/>
                     </svg>
                 </div>
-                <h3>No logs orders yet</h3>
-                <p>Once you purchase a logs access package, your credentials and order status will appear here.</p>
+                <h3>No marketplace orders yet</h3>
+                <p>Once you make a marketplace purchase, your account details and order status will appear here.</p>
                 <a href="{{ route('logs') }}">
                     <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
                     </svg>
-                    Browse Logs Products
+                    Browse Marketplace
                 </a>
             </div>
         @else
@@ -231,7 +231,7 @@
                         </div>
 
                         <div class="log-meta">
-                            <div class="log-name">{{ $log['product_name'] ?? $log['service_name'] ?? 'Logs' }}</div>
+                            <div class="log-name">{{ $log['product_name'] ?? $log['service_name'] ?? 'Marketplace' }}</div>
                             <div class="log-sub">
                                 @if(!empty($log['reference']))
                                     <span class="log-ref">{{ $log['reference'] }}</span>
@@ -1185,7 +1185,7 @@ function openLogsModal(logId) {
     modal.querySelector('.bg-white').innerHTML = `
         <div class="p-6">
             <div class="flex justify-between items-center mb-6">
-                <h2 class="text-xl font-bold text-gray-900">Log Details</h2>
+                <h2 class="text-xl font-bold text-gray-900">Order Details</h2>
                 <button onclick="closeLogsModal()" class="text-gray-400 hover:text-gray-600 transition">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -1197,7 +1197,7 @@ function openLogsModal(logId) {
                 <div class="flex items-start justify-between">
                     <div>
                         <p class="text-sm font-medium text-indigo-700 mb-1">Product</p>
-                        <p class="text-lg font-bold text-gray-900">${escapeHtml(log.product_name ?? log.service_name ?? 'Logs')}</p>
+                        <p class="text-lg font-bold text-gray-900">${escapeHtml(log.product_name ?? log.service_name ?? 'Marketplace')}</p>
                     </div>
                     <span class="px-3 py-1 text-xs font-bold rounded-full ${statusBadge}">
                         <span class="dot" style="display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:5px; vertical-align:middle;"></span>

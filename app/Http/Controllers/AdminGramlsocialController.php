@@ -40,9 +40,9 @@ class AdminGramlsocialController extends Controller
             }
         } catch (GramlsocialApiException $exception) {
             Log::warning('Unable to synchronize the logs catalog.', ['http_status' => $exception->httpStatus]);
-            return back()->with('error', 'The logs catalog is unavailable. Check the API configuration and try again.');
+            return back()->with('error', 'The marketplace catalog is unavailable. Check the API configuration and try again.');
         } catch (\RuntimeException $exception) {
-            return back()->with('error', 'The logs catalog response was invalid. No products were changed.');
+            return back()->with('error', 'The marketplace catalog response was invalid. No products were changed.');
         }
 
         $normalized = [];
@@ -126,7 +126,7 @@ class AdminGramlsocialController extends Controller
                 ->update(['is_active' => false]);
         });
 
-        return back()->with('success', count($normalized) . ' logs products synchronized.');
+        return back()->with('success', count($normalized) . ' marketplace products synchronized.');
     }
 
     public function updateGlobalMarkup(Request $request)
@@ -139,7 +139,7 @@ class AdminGramlsocialController extends Controller
         $provider->update(['markup_percentage' => $validated['global_percentage']]);
         $this->refreshCachedPrices($provider);
 
-        return back()->with('success', 'Global logs markup updated.');
+        return back()->with('success', 'Global marketplace markup updated.');
     }
 
     public function updateProductMarkup(Request $request, int $id)
@@ -178,12 +178,12 @@ class AdminGramlsocialController extends Controller
     {
         $service = Service::firstOrCreate(
             ['slug' => 'logs'],
-            ['name' => 'Logs', 'is_active' => true]
+            ['name' => 'Marketplace', 'is_active' => true]
         );
 
         return Provider::firstOrCreate(
             ['code' => 'logs'],
-            ['name' => 'Logs Service', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
+            ['name' => 'Marketplace', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
         );
     }
 

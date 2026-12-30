@@ -532,11 +532,15 @@ class HistoryController extends Controller
 
                 $fulfilledCount = count(array_filter($credentials, fn ($v) => trim((string) $v) !== ''));
                 $quantity       = max(1, intval($response['quantity'] ?? ($fulfilledCount ?: 1)));
+                $serviceName = trim((string) ($t->service_name ?? $t->recipient ?? ''));
+                if ($serviceName === '' || in_array(strtolower($serviceName), ['logs', 'logs service', 'logs purchase'], true)) {
+                    $serviceName = 'Marketplace';
+                }
 
                 return [
                     'id'             => $t->id,
                     'reference'      => $t->reference,
-                    'service_name'   => $t->service_name ?? $t->recipient ?? 'Logs',
+                    'service_name'   => $serviceName,
                     'product_name'   => $response['product']['name'] ?? $response['product_name'] ?? null,
                     'amount'         => '₦' . number_format($t->amount ?? 0, 2),
                     'status'         => ucfirst($t->status ?? 'pending'),

@@ -86,8 +86,8 @@
 </div>
 @empty
 <div class="col-span-2 text-center py-16">
-    <img src="/assets/empty.svg" class="mx-auto mb-4 w-20 h-20 opacity-50" alt="No logs">
-    <h3 class="text-base font-semibold text-gray-600 mb-1">No logs found</h3>
+    <img src="/assets/empty.svg" class="mx-auto mb-4 w-20 h-20 opacity-50" alt="No marketplace products">
+    <h3 class="text-base font-semibold text-gray-600 mb-1">No marketplace products found</h3>
     <p class="text-gray-400 text-sm">Try adjusting your search criteria.</p>
 </div>
 @endforelse

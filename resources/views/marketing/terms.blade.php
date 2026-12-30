@@ -20,7 +20,7 @@
             <h2 class="text-xl font-bold text-red-700">2. Zero Tolerance for Fraud and Scams</h2>
             <p class="mt-2 text-red-800">EasyGets does not promote, permit, condone or sponsor fraudulent activity of any kind.</p>
             <p class="mt-3 text-red-800 font-semibold">No product or service bought on EasyGets may be used to scam, defraud, deceive or harm any person or organisation.</p>
-            <p class="mt-3 text-red-800">This applies to everything we offer, including airtime, data, bill payments, one-time and rented numbers, eSIMs, gift cards, account logs, social media services and examination PINs. In particular, you must not use any of them to:</p>
+            <p class="mt-3 text-red-800">This applies to everything we offer, including airtime, data, bill payments, one-time and rented numbers, eSIMs, gift cards, Marketplace accounts, social media services and examination PINs. In particular, you must not use any of them to:</p>
             <ul class="mt-3 list-disc pl-6 space-y-1 text-red-800">
                 <li>run romance, investment, job, loan, giveaway or other scams;</li>
                 <li>impersonate a person, business, government body or EasyGets;</li>

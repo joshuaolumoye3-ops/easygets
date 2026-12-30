@@ -1357,15 +1357,15 @@ class CountryController extends Controller
                 'reference'    => $reference,
                 'user_id'      => $userId,
                 'type'         => 'logs',
-                'service_name' => 'Logs Purchase',
+                'service_name' => 'Marketplace Purchase',
                 'channel'      => 'web',
                 'provider'     => 'logs',
                 'phone'        => null,
-                'recipient'    => $product->name ?? ($purchase['product_name'] ?? 'Logs'),
+                'recipient'    => $product->name ?? ($purchase['product_name'] ?? 'Marketplace'),
                 'amount'       => $purchase['cost'] ?? 0,
                 'status'       => 'pending',
                 'response'     => ['product' => $product ? $product->toArray() : ($purchase['product_name'] ?? null)],
-                'description'  => 'Logs purchase awaiting admin fulfillment',
+                'description'  => 'Marketplace purchase awaiting admin fulfillment',
             ]);
 
             $adminEmails = Admin::whereNotNull('email')->where('email', '<>', '')->pluck('email')->filter()->unique();
@@ -1393,8 +1393,8 @@ class CountryController extends Controller
     public function showLogs(Request $request)
     {
         try {
-            $logsService  = \App\Models\Service::firstOrCreate(['slug' => 'logs'], ['name' => 'Logs', 'is_active' => true]);
-            $logsProvider = \App\Models\Provider::firstOrCreate(['code' => 'logs'], ['name' => 'Logs Service', 'service_id' => $logsService->id, 'api_identifier' => 'logs']);
+            $logsService  = \App\Models\Service::firstOrCreate(['slug' => 'logs'], ['name' => 'Marketplace', 'is_active' => true]);
+            $logsProvider = \App\Models\Provider::firstOrCreate(['code' => 'logs'], ['name' => 'Marketplace', 'service_id' => $logsService->id, 'api_identifier' => 'logs']);
 
             $query = Product::where('provider_id', $logsProvider->id)->where('is_active', true);
 
@@ -1434,7 +1434,7 @@ class CountryController extends Controller
                 return (object) [
                     'id'           => $product->id,
                     'name'         => $product->name,
-                    'description'  => $product->description ?? 'Premium logs access',
+                    'description'  => $product->description ?? 'Premium marketplace product',
                     'price'        => $product->client_price,
                     'image_url'    => $product->image_url ?? null,
                     'country'      => $product->country ?? 'Global',
@@ -1460,22 +1460,22 @@ class CountryController extends Controller
             if ($request->ajax()) {
                 return response()->json(['success' => false, 'message' => 'An error occurred loading products.'], 500);
             }
-            return back()->withErrors('Unable to load logs products. Please try again.');
+            return back()->withErrors('Unable to load marketplace products. Please try again.');
         }
     }
 
     public function checkoutLog($id)
     {
         try {
-            $logsService  = \App\Models\Service::firstOrCreate(['slug' => 'logs'], ['name' => 'Logs', 'is_active' => true]);
-            $logsProvider = \App\Models\Provider::firstOrCreate(['code' => 'logs'], ['name' => 'Logs Service', 'service_id' => $logsService->id, 'api_identifier' => 'logs']);
+            $logsService  = \App\Models\Service::firstOrCreate(['slug' => 'logs'], ['name' => 'Marketplace', 'is_active' => true]);
+            $logsProvider = \App\Models\Provider::firstOrCreate(['code' => 'logs'], ['name' => 'Marketplace', 'service_id' => $logsService->id, 'api_identifier' => 'logs']);
 
             $product = Product::where('id', $id)->where('provider_id', $logsProvider->id)->where('is_active', true)->firstOrFail();
 
             $productData = (object) [
                 'id'           => $product->id,
                 'name'         => $product->name,
-                'description'  => $product->description ?? 'Premium logs access',
+                'description'  => $product->description ?? 'Premium marketplace product',
                 'price'        => $product->client_price,
                 'image_url'    => $product->image_url ?? null,
                 'country'      => $product->country ?? 'Global',
@@ -1590,14 +1590,14 @@ class CountryController extends Controller
                 'user_id'      => $user->id,
                 'type'         => 'logs',
                 'channel'      => 'Wallet',
-                'provider'     => 'Logs',
+                'provider'     => 'Marketplace',
                 'service_name' => $product->name,
                 'recipient'    => $product->name,
                 'country_name' => $product->country,
                 'country_code' => $product->country_code,
                 'amount'       => $total,
                 'status'       => $status,
-                'description'  => $isAutoFulfilled ? 'Logs order auto-fulfilled' : 'Logs order pending admin fulfilment',
+                'description'  => $isAutoFulfilled ? 'Marketplace order auto-fulfilled' : 'Marketplace order pending admin fulfilment',
                 'response'     => $responsePayload,
             ]);
 

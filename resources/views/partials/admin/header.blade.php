@@ -366,7 +366,7 @@
                         <rect x="2" y="4" width="20" height="16" rx="2"/>
                     </svg>
                 </span>
-                <span>Logs Products</span>
+                <span>Marketplace</span>
             </a>
         </li>
 

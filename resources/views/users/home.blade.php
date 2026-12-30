@@ -502,7 +502,7 @@
                 </a>
                 <a href="logs" class="flex flex-col items-center space-y-2">
                     <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/sim-icon.svg') }}" class="w-8 h-8" alt=""></div>
-                    <span class="text-xs font-medium text-gray-700">Logs</span>
+                    <span class="text-xs font-medium text-gray-700">Marketplace</span>
                 </a>
                 <a href="more-services" class="flex flex-col items-center space-y-2">
                     <div class="bg-brand-green-light rounded-full w-14 h-14 flex items-center justify-center"><img src="{{ asset('assets/more.svg') }}" class="w-8 h-8" alt=""></div>

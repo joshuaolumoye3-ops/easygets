@@ -1004,7 +1004,7 @@ class AdminController extends Controller
             // Ensure the 'logs' service exists so admins can enable/disable it from the services page
             Service::firstOrCreate(
                 ['slug' => 'logs'],
-                ['name' => 'Logs', 'is_active' => true]
+                ['name' => 'Marketplace', 'is_active' => true]
             );
 
             $services = Service::all();

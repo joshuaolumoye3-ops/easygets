@@ -794,12 +794,12 @@ class AdminServiceController extends Controller
     {
         $service = Service::firstOrCreate(
             ['slug' => 'logs'],
-            ['name' => 'Logs', 'is_active' => true]
+            ['name' => 'Marketplace', 'is_active' => true]
         );
 
         return Provider::firstOrCreate(
             ['code' => 'logs'],
-            ['name' => 'Logs Service', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
+            ['name' => 'Marketplace', 'service_id' => $service->id, 'api_identifier' => 'gramlsocial']
         );
     }
 
@@ -866,7 +866,7 @@ class AdminServiceController extends Controller
             }
 
             if (!is_array($decoded) || empty($decoded)) {
-                return redirect()->back()->with('error', 'Automatic logs require at least one log detail.');
+                return redirect()->back()->with('error', 'Automatic marketplace products require at least one account detail.');
             }
 
             $filtered = array_values(array_filter(array_map(function ($item) {
@@ -886,7 +886,7 @@ class AdminServiceController extends Controller
             }));
 
             if (empty($filtered)) {
-                return redirect()->back()->with('error', 'Automatic logs require at least one valid log detail entry.');
+                return redirect()->back()->with('error', 'Automatic marketplace products require at least one valid account detail.');
             }
 
             $logDetails = json_encode($filtered);
@@ -914,7 +914,7 @@ class AdminServiceController extends Controller
                 return redirect()->back()->with('error', 'Connected catalog details are managed by the provider. Use the service markup control to change its customer price.');
             }
             $product->update($sharedData);
-            return redirect()->back()->with('success', 'Logs product updated successfully.');
+            return redirect()->back()->with('success', 'Marketplace product updated successfully.');
         }
 
         $productCode = Str::slug($request->name, '-') . '-' . strtoupper(Str::random(4));
@@ -926,7 +926,7 @@ class AdminServiceController extends Controller
             'is_active' => true,
         ], $sharedData));
 
-        return redirect()->back()->with('success', 'Logs product created successfully.');
+        return redirect()->back()->with('success', 'Marketplace product created successfully.');
     }
 
     public function updateLogDetails(Request $request, $id)
@@ -934,7 +934,7 @@ class AdminServiceController extends Controller
         $product = Product::findOrFail($id);
 
         if ($product->mode !== 'automatic') {
-            return redirect()->back()->with('error', 'Only automatic logs products can save log details.');
+            return redirect()->back()->with('error', 'Only automatic marketplace products can save account details.');
         }
 
         $request->validate([
@@ -972,7 +972,7 @@ class AdminServiceController extends Controller
 
         $product->update(['log_details' => json_encode(array_values($filtered))]);
 
-        return redirect()->back()->with('success', 'Log details updated successfully.');
+        return redirect()->back()->with('success', 'Marketplace account details updated successfully.');
     }
 
     public function logsOrders()
@@ -981,6 +981,15 @@ class AdminServiceController extends Controller
             ->with('user')
             ->latest()
             ->paginate(15);
+        $transactions->getCollection()->transform(function (Transaction $transaction) {
+            $serviceName = trim((string) ($transaction->service_name ?? ''));
+            if (in_array(strtolower($serviceName), ['logs', 'logs service', 'logs purchase'], true)) {
+                $transaction->service_name = 'Marketplace Order';
+            }
+
+            return $transaction;
+        });
+
         return view('admin.logs-orders', compact('transactions'));
     }
 
@@ -1031,16 +1040,16 @@ class AdminServiceController extends Controller
             $transaction->update([
                 'status' => 'success',
                 'response' => $responseData,
-                'description' => 'Logs order fulfilled by admin',
+                'description' => 'Marketplace order fulfilled by admin',
             ]);
 
-            return redirect()->back()->with('success', 'Logs order fulfilled successfully.');
+            return redirect()->back()->with('success', 'Marketplace order fulfilled successfully.');
         }
 
         $transaction->update([
             'status' => 'pending',
             'response' => $responseData,
-            'description' => 'Logs order partially fulfilled - awaiting remaining credentials',
+            'description' => 'Marketplace order partially fulfilled - awaiting remaining credentials',
         ]);
 
         return redirect()->back()->with('success', "Saved ${filledCount} of ${quantity} login detail sets. Order remains pending until all entries are completed.");
